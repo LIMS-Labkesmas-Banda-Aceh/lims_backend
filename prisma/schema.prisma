@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Master Data & Master instalasi
+model master_instalasi {
+  id                 Int                  @id @default(autoincrement())
+  kode_instalasi     String               @db.VarChar(10)
+  nama_instalasi     String               @db.VarChar(255)
+  kode_sampel        String               @db.VarChar(20)
+  master_pemeriksaan master_pemeriksaan[]
+  users              users[]
+}
+
+model master_pemeriksaan {
+  id                            Int                             @id @default(autoincrement())
+  instalasi_id                  Int?
+  kategori                      String                          @db.VarChar(255)
+  nama_pemeriksaan              String                          @db.VarChar(100)
+  satuan                        String?                         @db.VarChar(50)
+  nilai_rujukan                 String?                         @db.Text
+  metode                        String?                         @db.VarChar(50)
+  harga                         Decimal                         @default(0.00) @db.Decimal(12, 2)
+  created_at                    DateTime                        @default(now()) @db.Timestamp(0)
+  tipe                          master_pemeriksaan_tipe?        @default(tunggal)
+  deskripsi_rujukan             String?                         @db.VarChar(255)
+  master_instalasi              master_instalasi?               @relation(fields: [instalasi_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_mp_instalasi")
+  master_pemeriksaan_parameters master_pemeriksaan_parameters[]
+  registration_details          registration_details[]
+  kesling_details               kesling_details[]               // Relasi baru untuk Kesling ke Master Pemeriksaan
+
+  @@index([instalasi_id], map: "fk_mp_instalasi")
+}
+
+model master_pemeriksaan_parameters {
+  id                    Int                @id @default(autoincrement())
+  master_pemeriksaan_id Int
+  parameter_name        String             @db.VarChar(255)
+  satuan                String?            @db.VarChar(50)
+  nilai_rujukan         String?            @db.Text
+  metode                String?            @db.VarChar(100)
+  urutan                Int?               @default(0)
+  created_at            DateTime           @default(now()) @db.Timestamp(0)
+  deskripsi_rujukan     String?            @db.VarChar(255)
+  master_pemeriksaan    master_pemeriksaan @relation(fields: [master_pemeriksaan_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "master_pemeriksaan_parameters_ibfk_1")
+
+  @@index([master_pemeriksaan_id], map: "master_pemeriksaan_id")
+}
+
+// Instalasi Patologi Klinik
+model registration_details {
+  id                 Int                @id @default(autoincrement())
+  registration_id    Int
+  pemeriksaan_id     Int
+  harga_saat_ini     Decimal            @db.Decimal(12, 2)
+  registrations      registrations      @relation(fields: [registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "registration_details_ibfk_1")
+  master_pemeriksaan master_pemeriksaan @relation(fields: [pemeriksaan_id], references: [id], onUpdate: Restrict, map: "registration_details_ibfk_2")
+
+  @@index([pemeriksaan_id], map: "pemeriksaan_id")
+  @@index([registration_id], map: "registration_id")
+}
+
+model registration_tests {
+  id                Int                                   @id @default(autoincrement())
+  registration_id   Int
+  parameter_name    String                                @db.VarChar(100)
+  nilai             String?                               @db.VarChar(100)
+  satuan            String?                               @db.VarChar(50)
+  range_normal      String?                               @db.VarChar(100)
+  status            registration_tests_status?            @default(pending)
+  flag              String?                               @db.VarChar(20)
+  validation_status registration_tests_validation_status? @default(pending)
+  validated_by      Int?
+  validation_note   String?                               @db.Text
+  validated_at      DateTime?                             @db.Timestamp(0)
+  created_at        DateTime                              @default(now()) @db.Timestamp(0)
+  metode            String?                               @db.VarChar(50)
+  nilai_rujukan     String?                               @db.Text
+  validator_id      Int?
+  updated_at        DateTime                              @default(now()) @db.Timestamp(0)
+  pemeriksaan_name  String?                               @db.VarChar(255)
+  deskripsi_rujukan String?                               @db.VarChar(255)
+  registrations     registrations                         @relation(fields: [registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "registration_tests_ibfk_1")
+  users             users?                                @relation(fields: [validated_by], references: [id], onUpdate: Restrict, map: "registration_tests_ibfk_2")
+
+  @@index([registration_id], map: "registration_id")
+  @@index([validated_by], map: "validated_by")
+}
+
+model registrations {
+  id                    Int                              @id @default(autoincrement())
+  nama_pasien           String?                          @db.VarChar(100)
+  tgl_lahir             DateTime?                        @db.Date
+  umur                  Int?
+  jenis_kelamin         registrations_jenis_kelamin?
+  nik                   String?                          @db.VarChar(20)
+  alamat                String?                          @db.Text
+  no_kontak             String?                          @db.VarChar(20)
+  asal_sampel           String?                          @db.VarChar(100)
+  pengirim_instansi     String?                          @db.VarChar(255)
+  tgl_daftar            DateTime?                        @db.Date
+  waktu_daftar          DateTime?                        @db.Time(0)
+  tgl_pengambilan       DateTime?                        @db.Date
+  no_sampel_lab         String?                          @unique(map: "idx_unique_no_sampel") @db.VarChar(255)
+  form_pe               String?                          @db.VarChar(50)
+  petugas_input         String?                          @db.VarChar(50)
+  kode_ins              String?                          @db.VarChar(50)
+  jenis_pemeriksaan     String?                          @db.Text
+  created_at            DateTime                         @default(now()) @db.Timestamp(0)
+  updated_at            DateTime                         @default(now()) @db.Timestamp(0)
+  no_reg                String?                          @db.VarChar(50)
+  no_invoice            String?                          @db.VarChar(100)
+  status                String?                          @db.VarChar(50)
+  validator             String?                          @db.VarChar(100)
+  validated_at          DateTime?                        @db.Timestamp(0)
+  ket_pengerjaan        String?                          @db.Text
+  waktu_mulai_periksa   DateTime?                        @db.DateTime(0)
+  waktu_selesai_periksa DateTime?                        @db.DateTime(0)
+  total_biaya           Decimal?                         @default(0.00) @db.Decimal(15, 2)
+  catatan_tambahan      String?                          @db.Text
+  status_pembayaran     registrations_status_pembayaran? @default(berbayar)
+  last_sample_seq       Int?                             @default(0)
+  link_hasil            String?                          @db.VarChar(255)
+  dokter                String?                          @db.VarChar(150)
+  no_rekam_medik        String?                          @db.VarChar(50)
+  waktu_pengambilan     DateTime?
+  alamat_dokter         String?                          @db.Text
+  jenis_spesimen        String?                          @db.VarChar(100)
+  pemeriksa             String?                          @db.VarChar(100)
+  verified_at           DateTime?                        @db.Timestamp(0)
+  verifikator           String?                          @db.VarChar(100)
+  kondisi_sampel        String?                          @db.VarChar(100)
+  registration_details  registration_details[]
+  registration_tests    registration_tests[]
+}
+
+model system_settings {
+  id            Int      @id @default(autoincrement())
+  setting_key   String   @unique(map: "setting_key") @db.VarChar(50)
+  setting_value String   @db.VarChar(255)
+  updated_at    DateTime @default(now()) @db.Timestamp(0)
+}
+
+enum registrations_jenis_kelamin {
+  L
+  P
+}
+
+// --- TABEL KESEHATAN LINGKUNGAN & VEKTOR (KESLING) 
+model kesling_registrations {
+  id                    Int       @id @default(autoincrement())
+  no_reg                String    @unique @db.VarChar(50)
+  kategori              String    @db.VarChar(50)  
+  nama_pelanggan        String    @db.VarChar(150)
+  alamat_pelanggan      String?   @db.Text
+  no_telepon            String?   @db.VarChar(30)
+  pengujian             String?   @db.VarChar(255)
+  nomor_sampel          String?   @unique @db.VarChar(100)
+  kondisi_sampel        String?   @db.VarChar(100)
+  asal_sampel           String?   @db.VarChar(100)
+  kode_laboratorium     String?   @db.VarChar(100)
+  tempat_analisa        String?   @db.VarChar(150)
+  tgl_penerimaan        DateTime? @db.Date
+  tgl_analisa           DateTime? @db.Date
+  tgl_pelaporan         DateTime? @db.Date
+  is_sample_picked_up   Boolean   @default(false)
+  status                String?   @default("terdaftar") @db.VarChar(50)
+  catatan               String?   @db.Text
+  petugas_input         String?   @db.VarChar(50)
+  last_sample_seq       Int?      @default(0)
+  total_biaya           Decimal?  @default(0.00) @db.Decimal(15, 2)
+  
+  created_at            DateTime  @default(now()) @db.Timestamp(0)
+  updated_at            DateTime  @default(now()) @db.Timestamp(0)
+
+  
+  kesling_details       kesling_details[]
+  kesling_tests         kesling_tests[]
+
+  @@map("kesling_registrations")
+}
+
+model kesling_details {
+  id                    Int                @id @default(autoincrement())
+  kesling_registration_id Int
+  pemeriksaan_id        Int
+  harga_saat_ini        Decimal            @db.Decimal(12, 2)
+  
+  kesling_registrations kesling_registrations @relation(fields: [kesling_registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_kesling_details_reg")
+  master_pemeriksaan    master_pemeriksaan    @relation(fields: [pemeriksaan_id], references: [id], onUpdate: Restrict, map: "fk_kesling_details_master")
+
+  @@index([kesling_registration_id], map: "idx_kesling_reg_id")
+  @@index([pemeriksaan_id], map: "idx_kesling_pemeriksaan_id")
+  @@map("kesling_details")
+}
+
+// Tabel Parameter Uji Kesling (Mirip registration_tests untuk Patologi Klinik)
+model kesling_tests {
+  id                    Int                   @id @default(autoincrement())
+  kesling_registration_id Int
+  pemeriksaan_name      String?               @db.VarChar(255)
+  parameter_name        String                @db.VarChar(255)
+  nilai                 String?               @db.VarChar(255)
+  satuan                String?               @db.VarChar(50)
+  nilai_rujukan         String?               @db.Text
+  deskripsi_rujukan     String?               @db.VarChar(255)
+  metode                String?               @db.VarChar(100)
+  status                String?               @default("pending") @db.VarChar(50)
+  created_at            DateTime              @default(now()) @db.Timestamp(0)
+  updated_at            DateTime              @default(now()) @db.Timestamp(0)
+
+  kesling_registrations kesling_registrations @relation(fields: [kesling_registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_kesling_tests_reg")
+
+  @@index([kesling_registration_id], map: "idx_kesling_tests_reg")
+  @@map("kesling_tests")
+}
+
+// enum
+enum users_role {
+  admin
+  input
+  sampler
+  lab
+  manajemen
+  kasir
+  validator
+  kepala_labkesmas
+}
+
+enum registration_tests_status {
+  pending
+  in_progress
+  completed
+}
+
+enum registration_tests_validation_status {
+  pending
+  approved
+  rejected
+}
+
+enum master_pemeriksaan_tipe {
+  tunggal
+  paket
+}
+
+enum registrations_status_pembayaran {
+  berbayar
+  gratis
+}
+
+// user control
+model users {
+  id                 Int                  @id @default(autoincrement())
+  username           String               @db.VarChar(50)
+  fullname           String?              @db.VarChar(100)
+  password           String               @db.VarChar(255)
+  role               users_role?          @default(input)
+  created_at         DateTime             @default(now()) @db.Timestamp(0)
+  updated_at         DateTime             @default(now()) @db.Timestamp(0)
+  instalasi_id       Int?
+  registration_tests registration_tests[]
+  master_instalasi   master_instalasi?    @relation(fields: [instalasi_id], references: [id], onUpdate: Restrict, map: "fk_user_instalasi")
+
+  
+  login_logs         login_logs[]
+  audit_logs         audit_logs[]
+
+  @@index([instalasi_id], map: "fk_user_instalasi")
+}
+
+// logs aktivitas
+// Tambahkan di schema.prisma
+
+model login_logs {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  ip_address String?  @db.VarChar(45)
+  user_agent String?  @db.Text
+  status     String   @default("SUCCESS") @db.VarChar(20) // SUCCESS / FAILED
+  created_at DateTime @default(now()) @db.Timestamp(0)
+
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("login_logs")
+}
+
+model audit_logs {
+  id         Int      @id @default(autoincrement())
+  user_id    Int?
+  action     String   @db.VarChar(100) // Contoh: "ACC_PEMERIKSAAN", "INPUT_SAMPEL"
+  module     String   @db.VarChar(50)  // Contoh: "PATOLOGI", "KESLING"
+  record_id  Int?                      // ID transaksi/sampel yang bersangkutan
+  details    String?  @db.Text         // Catatan tambahan
+  created_at DateTime @default(now()) @db.Timestamp(0)
+
+  users      users?   @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@map("audit_logs")
+}
