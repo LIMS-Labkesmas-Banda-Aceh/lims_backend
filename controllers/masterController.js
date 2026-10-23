@@ -1,5 +1,3 @@
-// controllers/masterController.js
-
 const MasterModel = require("../models/masterModel");
 
 exports.getAllInstalasi = async (req, res) => {

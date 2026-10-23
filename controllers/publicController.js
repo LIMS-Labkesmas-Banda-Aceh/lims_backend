@@ -1,4 +1,3 @@
-// controllers/publicController.js
 const prisma = require('../config/prisma');
 
 exports.trackRegistration = async (req, res) => {

@@ -1,11 +1,9 @@
-// utils/testAnalyzer.js (Backend ES Module)
-
-export const normalizeString = (str) => {
+const normalizeString = (str) => {
   if (str === null || str === undefined) return "";
   return String(str).trim().replace(/[–—]/g, "-").replace(/,/g, ".");
 };
 
-export const getValidReference = (testObj) => {
+const getValidReference = (testObj) => {
   if (!testObj) return "-";
 
   if (typeof testObj === "string") {
@@ -40,7 +38,10 @@ export const getValidReference = (testObj) => {
   return valid || "-";
 };
 
-export const parseRefConfig = (rujukanInput) => {
+/**
+ * Parser konfigurasi JSON atau string biasa
+ */
+const parseRefConfig = (rujukanInput) => {
   try {
     const rujukanString =
       typeof rujukanInput === "object"
@@ -59,7 +60,7 @@ export const parseRefConfig = (rujukanInput) => {
       try {
         minified = JSON.parse(rujukanString);
       } catch (e) {
-        return { jenis: "teks", teks_bebas: "Format terpotong / Data Lama" };
+        return { jenis: "teks", teks_bebas: rujukanString };
       }
     } else {
       minified = rujukanString;
@@ -115,13 +116,16 @@ export const parseRefConfig = (rujukanInput) => {
       };
     }
 
-    return { jenis: "teks", teks_bebas: "-" };
+    return { jenis: "teks", teks_bebas: String(rujukanString) };
   } catch {
-    return { jenis: "teks", teks_bebas: "Format tidak valid" };
+    return { jenis: "teks", teks_bebas: "-" };
   }
 };
 
-export const getDisplayRefRange = (configInput, gender) => {
+/**
+ * Format string rentang untuk tampilan laporan PDF backend
+ */
+const getDisplayRefRange = (configInput, gender) => {
   const refVal =
     typeof configInput === "object"
       ? getValidReference(configInput)
@@ -141,14 +145,23 @@ export const getDisplayRefRange = (configInput, gender) => {
     }
 
     const target = config.kuantitatif?.umum;
-    if (target && target.min !== "" && target.max !== "") {
+    if (
+      target &&
+      target.min !== undefined &&
+      target.min !== "" &&
+      target.max !== undefined &&
+      target.max !== ""
+    ) {
       return `${target.min} - ${target.max}`;
     }
   }
-  return "-";
+  return typeof refVal === "string" ? refVal : "-";
 };
 
-export const smartAnalyzeResult = (nilai, configInput, gender) => {
+/**
+ * Analisis Hasil laboratorium di Backend (Untuk menentukan penandaan abnormal/flag di database & PDF)
+ */
+const smartAnalyzeResult = (nilai, configInput, gender) => {
   if (nilai === null || nilai === undefined || String(nilai).trim() === "") {
     return "normal";
   }
@@ -162,9 +175,12 @@ export const smartAnalyzeResult = (nilai, configInput, gender) => {
     return "normal";
   }
 
-  const config = parseRefConfig(refVal);
   const valNum = parseFloat(normalizeString(nilai));
+  if (isNaN(valNum)) return "normal";
 
+  const config = parseRefConfig(refVal);
+
+  // 1. Analisis Kualitatif
   if (config.jenis === "kualitatif") {
     const valStr = String(nilai).trim().toLowerCase();
     const expected = String(config.kualitatif?.normal || "")
@@ -173,8 +189,7 @@ export const smartAnalyzeResult = (nilai, configInput, gender) => {
     return valStr !== expected ? "abnormal" : "normal";
   }
 
-  if (isNaN(valNum)) return "normal";
-
+  // 2. Analisis Kuantitatif (JSON Format)
   if (config.jenis === "kuantitatif") {
     let target = config.kuantitatif?.umum;
 
@@ -215,12 +230,17 @@ export const smartAnalyzeResult = (nilai, configInput, gender) => {
 
       if (!isNaN(minVal) && valNum < minVal) return "low";
       if (!isNaN(maxVal) && valNum > maxVal) return "high";
+      if (!isNaN(minVal) && !isNaN(maxVal)) return "normal";
     }
   }
 
-  const rujukanStr = normalizeString(
-    typeof refVal === "string" ? refVal : config.teks_bebas,
-  );
+  // 3. Fallback: Analisis Rentang Teks Bebas / Plain Text (misal "4 - 11", "3,5 - 5", "< 10")
+  let rujukanStr = "";
+  if (typeof configInput === "object") {
+    rujukanStr = normalizeString(getValidReference(configInput));
+  } else {
+    rujukanStr = normalizeString(config.teks_bebas || refVal);
+  }
 
   if (rujukanStr.startsWith("≤") || rujukanStr.startsWith("<=")) {
     const maxVal = parseFloat(rujukanStr.replace(/^<=|^≤/, "").trim());
@@ -235,12 +255,22 @@ export const smartAnalyzeResult = (nilai, configInput, gender) => {
     const minVal = parseFloat(rujukanStr.replace(">", "").trim());
     if (!isNaN(minVal) && valNum <= minVal) return "low";
   } else if (rujukanStr.includes("-")) {
-    const parts = rujukanStr.split("-").map((v) => parseFloat(v.trim()));
-    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-      if (valNum < parts[0]) return "low";
-      if (valNum > parts[1]) return "high";
+    const matches = rujukanStr.match(/([\d\.]+)\s*-\s*([\d\.]+)/);
+    if (matches) {
+      const minVal = parseFloat(matches[1]);
+      const maxVal = parseFloat(matches[2]);
+      if (!isNaN(minVal) && valNum < minVal) return "low";
+      if (!isNaN(maxVal) && valNum > maxVal) return "high";
     }
   }
 
   return "normal";
+};
+
+module.exports = {
+  normalizeString,
+  getValidReference,
+  parseRefConfig,
+  getDisplayRefRange,
+  smartAnalyzeResult,
 };
