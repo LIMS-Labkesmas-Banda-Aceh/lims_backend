@@ -1,3 +1,5 @@
+// backend/src/utils/testAnalyzer.js
+
 const normalizeString = (str) => {
   if (str === null || str === undefined) return "";
   return String(str).trim().replace(/[–—]/g, "-").replace(/,/g, ".");
@@ -124,6 +126,7 @@ const parseRefConfig = (rujukanInput) => {
 
 /**
  * Format string rentang untuk tampilan laporan PDF backend
+ * Menggunakan filter gender (L/P) otomatis jika tersedia
  */
 const getDisplayRefRange = (configInput, gender) => {
   const refVal =
@@ -139,7 +142,42 @@ const getDisplayRefRange = (configInput, gender) => {
 
   if (config.jenis === "kuantitatif") {
     if (config.is_multi && config.kuantitatif?.custom_refs?.length > 0) {
-      return config.kuantitatif.custom_refs
+      const refs = config.kuantitatif.custom_refs;
+
+      if (gender) {
+        const g = String(gender).toUpperCase().trim();
+        const mappedRef = refs.find((r) => {
+          const lbl = (r.label || "").toLowerCase().trim();
+          if (
+            g === "L" &&
+            (lbl.includes("laki") ||
+              lbl.includes("pria") ||
+              lbl === "l" ||
+              lbl === "lk")
+          )
+            return true;
+          if (
+            g === "P" &&
+            (lbl.includes("perem") ||
+              lbl.includes("wanita") ||
+              lbl === "p" ||
+              lbl === "pr")
+          )
+            return true;
+          return false;
+        });
+
+        if (
+          mappedRef &&
+          mappedRef.min !== undefined &&
+          mappedRef.max !== undefined &&
+          (mappedRef.min !== "" || mappedRef.max !== "")
+        ) {
+          return `${mappedRef.label}: ${mappedRef.min} - ${mappedRef.max}`;
+        }
+      }
+
+      return refs
         .map((ref) => `${ref.label}: ${ref.min}-${ref.max}`)
         .join(" | ");
     }
@@ -196,13 +234,13 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
     if (config.is_multi && config.kuantitatif?.custom_refs) {
       const refs = config.kuantitatif.custom_refs;
       const mappedRef = refs.find((r) => {
-        const lbl = (r.label || "").toLowerCase();
+        const lbl = (r.label || "").toLowerCase().trim();
         if (
           gender === "L" &&
           (lbl.includes("laki") ||
             lbl.includes("pria") ||
             lbl === "l" ||
-            lbl.includes("lk"))
+            lbl === "lk")
         )
           return true;
         if (
@@ -210,7 +248,7 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
           (lbl.includes("perem") ||
             lbl.includes("wanita") ||
             lbl === "p" ||
-            lbl.includes("pr"))
+            lbl === "pr")
         )
           return true;
         return false;

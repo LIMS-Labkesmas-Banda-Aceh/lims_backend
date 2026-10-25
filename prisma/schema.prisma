@@ -28,7 +28,7 @@ model master_pemeriksaan {
   harga                         Decimal                         @default(0.00) @db.Decimal(12, 2)
   created_at                    DateTime                        @default(now()) @db.Timestamp(0)
   tipe                          master_pemeriksaan_tipe?        @default(tunggal)
-  deskripsi_rujukan             String?                         @db.VarChar(255)
+  deskripsi_rujukan             String?                         @db.Text
   master_instalasi              master_instalasi?               @relation(fields: [instalasi_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_mp_instalasi")
   master_pemeriksaan_parameters master_pemeriksaan_parameters[]
   registration_details          registration_details[]
@@ -46,7 +46,7 @@ model master_pemeriksaan_parameters {
   metode                String?            @db.VarChar(100)
   urutan                Int?               @default(0)
   created_at            DateTime           @default(now()) @db.Timestamp(0)
-  deskripsi_rujukan     String?            @db.VarChar(255)
+  deskripsi_rujukan     String?            @db.Text
   master_pemeriksaan    master_pemeriksaan @relation(fields: [master_pemeriksaan_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "master_pemeriksaan_parameters_ibfk_1")
 
   @@index([master_pemeriksaan_id], map: "master_pemeriksaan_id")
@@ -74,6 +74,7 @@ model registration_tests {
   range_normal      String?                               @db.VarChar(100)
   status            registration_tests_status?            @default(pending)
   flag              String?                               @db.VarChar(20)
+  is_abnormal       Boolean?                              @default(false)
   validation_status registration_tests_validation_status? @default(pending)
   validated_by      Int?
   validation_note   String?                               @db.Text
@@ -84,7 +85,7 @@ model registration_tests {
   validator_id      Int?
   updated_at        DateTime                              @default(now()) @db.Timestamp(0)
   pemeriksaan_name  String?                               @db.VarChar(255)
-  deskripsi_rujukan String?                               @db.VarChar(255)
+  deskripsi_rujukan String?                               @db.Text
   registrations     registrations                         @relation(fields: [registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "registration_tests_ibfk_1")
   users             users?                                @relation(fields: [validated_by], references: [id], onUpdate: Restrict, map: "registration_tests_ibfk_2")
 
@@ -208,7 +209,7 @@ model kesling_tests {
   nilai                 String?               @db.VarChar(255)
   satuan                String?               @db.VarChar(50)
   nilai_rujukan         String?               @db.Text
-  deskripsi_rujukan     String?               @db.VarChar(255)
+  deskripsi_rujukan     String?               @db.Text
   metode                String?               @db.VarChar(100)
   status                String?               @default("pending") @db.VarChar(50)
   created_at            DateTime              @default(now()) @db.Timestamp(0)

@@ -215,8 +215,6 @@ export const deleteTest = async (req, res) => {
   }
 };
 
-// controllers/testController.js
-
 export const updateTestResult = async (req, res) => {
   try {
     const { testId } = req.params;
@@ -261,7 +259,7 @@ export const updateTestResult = async (req, res) => {
 
     // 2. Ambil data jenis kelamin pasien
     const registration = await RegistrationModel.findById(
-      currentTest.registration_id
+      currentTest.registration_id,
     );
     const genderPasien = registration?.jenis_kelamin || "L";
 
@@ -271,17 +269,19 @@ export const updateTestResult = async (req, res) => {
         ? String(nilai).replace(/,/g, ".")
         : "";
 
-    // 4. Analisis status flag
+    // 4. Analisis status flag berdasar gender pasien (low / high / abnormal / normal)
     const flagStatus = smartAnalyzeResult(
       formattedNilai,
       refConfig,
-      genderPasien
+      genderPasien,
     );
 
     // 5. Update item tes ini di database
     await TestModel.updateTest(testId, {
       nilai: formattedNilai,
       status: "completed",
+      is_abnormal: flagStatus !== "normal",
+      flag: flagStatus,
     });
 
     const regId = currentTest.registration_id;
@@ -289,12 +289,10 @@ export const updateTestResult = async (req, res) => {
       await RegistrationModel.setPemeriksa(regId, user.fullname);
     }
 
-    // 6. Cek seluruh tes untuk registrasi ini dengan pengecekan fleksibel
+    // 6. Cek seluruh tes untuk registrasi ini
     const allTests = await TestModel.getTestsByRegistrationId(regId);
 
-    // Tes dianggap selesai jika nilainya terisi ATAU statusnya completed (tanpa sensitif huruf besar/kecil)
     const isAllFinished = allTests.every((t) => {
-      // Jika id tes ini yang sedang di-update, gunakan formattedNilai terbaru
       const val = t.id === Number(testId) ? formattedNilai : t.nilai;
       const hasValue = val !== null && String(val).trim() !== "";
       const isCompleted =
