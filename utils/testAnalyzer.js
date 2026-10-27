@@ -5,6 +5,34 @@ const normalizeString = (str) => {
   return String(str).trim().replace(/[–—]/g, "-").replace(/,/g, ".");
 };
 
+const isFemale = (gender) => {
+  if (!gender) return false;
+  const str = String(gender).toUpperCase().trim();
+  return (
+    str === "P" ||
+    str === "PR" ||
+    str.includes("PEREM") ||
+    str.includes("WANITA") ||
+    str.includes("FEMALE")
+  );
+};
+
+const isMale = (gender) => {
+  if (!gender) return false;
+  const str = String(gender).toUpperCase().trim();
+  return (
+    str === "L" ||
+    str === "LK" ||
+    str.includes("LAKI") ||
+    str.includes("PRIA") ||
+    str.includes("MALE")
+  );
+};
+
+/**
+ * Ekstraksi Nilai Rujukan Valid
+ * Mengutamakan format JSON multi-gender terlebih dahulu sebelum teks biasa.
+ */
 const getValidReference = (testObj) => {
   if (!testObj) return "-";
 
@@ -20,6 +48,22 @@ const getValidReference = (testObj) => {
     return testObj;
   }
 
+  // 1. Utamakan kandidat yang berisi JSON terstruktur
+  const jsonCandidate = [
+    testObj.nilai_rujukan,
+    testObj.deskripsi_rujukan,
+    testObj.range_normal,
+  ].find(
+    (val) =>
+      val &&
+      typeof val === "string" &&
+      val.trim().startsWith("{") &&
+      !val.toLowerCase().includes("lihat parameter"),
+  );
+
+  if (jsonCandidate) return jsonCandidate;
+
+  // 2. Fallback ke prioritas teks biasa
   const candidates = [
     testObj.deskripsi_rujukan,
     testObj.range_normal,
@@ -71,9 +115,14 @@ const parseRefConfig = (rujukanInput) => {
     if (minified.jenis) return minified;
 
     if (minified.j === "kan" || minified.jenis === "kuantitatif") {
+      const rawRefs = minified.r || minified.kuantitatif?.custom_refs;
       const parsed = {
         jenis: "kuantitatif",
-        is_multi: minified.m || minified.bg || minified.is_multi || false,
+        is_multi:
+          Boolean(minified.m) ||
+          Boolean(minified.bg) ||
+          Boolean(minified.is_multi) ||
+          (Array.isArray(rawRefs) && rawRefs.length > 0),
         kuantitatif: {
           umum: minified.u ||
             minified.kuantitatif?.umum || { min: "", max: "" },
@@ -81,7 +130,6 @@ const parseRefConfig = (rujukanInput) => {
         },
       };
 
-      const rawRefs = minified.r || minified.kuantitatif?.custom_refs;
       if (minified.bg !== undefined) {
         if (minified.L)
           parsed.kuantitatif.custom_refs.push({
@@ -145,23 +193,27 @@ const getDisplayRefRange = (configInput, gender) => {
       const refs = config.kuantitatif.custom_refs;
 
       if (gender) {
-        const g = String(gender).toUpperCase().trim();
+        const female = isFemale(gender);
+        const male = isMale(gender);
+
         const mappedRef = refs.find((r) => {
           const lbl = (r.label || "").toLowerCase().trim();
           if (
-            g === "L" &&
+            male &&
             (lbl.includes("laki") ||
               lbl.includes("pria") ||
               lbl === "l" ||
-              lbl === "lk")
+              lbl === "lk" ||
+              lbl.includes("male"))
           )
             return true;
           if (
-            g === "P" &&
+            female &&
             (lbl.includes("perem") ||
               lbl.includes("wanita") ||
               lbl === "p" ||
-              lbl === "pr")
+              lbl === "pr" ||
+              lbl.includes("female"))
           )
             return true;
           return false;
@@ -213,47 +265,59 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
     return "normal";
   }
 
-  const valNum = parseFloat(normalizeString(nilai));
-  if (isNaN(valNum)) return "normal";
-
   const config = parseRefConfig(refVal);
+  const valStrClean = String(nilai).trim().toLowerCase();
 
-  // 1. Analisis Kualitatif
+  //  Analisis Kualitatif (Diproses sebelum konversi angka agar opsi teks/kualitatif berfungsi presisi) ===
   if (config.jenis === "kualitatif") {
-    const valStr = String(nilai).trim().toLowerCase();
     const expected = String(config.kualitatif?.normal || "")
       .trim()
       .toLowerCase();
-    return valStr !== expected ? "abnormal" : "normal";
+
+    if (!expected) return "normal";
+
+    // Mengecek apakah input hasil tidak sama dengan nilai rujukan normal yang dikonfigurasi
+    return valStrClean !== expected ? "abnormal" : "normal";
   }
 
-  // 2. Analisis Kuantitatif (JSON Format)
-  if (config.jenis === "kuantitatif") {
+  // Konversi angka untuk analisis Kuantitatif & Teks Bebas
+  const valNum = parseFloat(normalizeString(nilai));
+
+  // Analisis Kuantitatif (JSON Format)
+  if (config.jenis === "kuantitatif" && !isNaN(valNum)) {
     let target = config.kuantitatif?.umum;
 
     if (config.is_multi && config.kuantitatif?.custom_refs) {
       const refs = config.kuantitatif.custom_refs;
-      const mappedRef = refs.find((r) => {
-        const lbl = (r.label || "").toLowerCase().trim();
-        if (
-          gender === "L" &&
-          (lbl.includes("laki") ||
-            lbl.includes("pria") ||
-            lbl === "l" ||
-            lbl === "lk")
-        )
-          return true;
-        if (
-          gender === "P" &&
-          (lbl.includes("perem") ||
-            lbl.includes("wanita") ||
-            lbl === "p" ||
-            lbl === "pr")
-        )
-          return true;
-        return false;
-      });
-      if (mappedRef) target = mappedRef;
+      if (gender) {
+        const female = isFemale(gender);
+        const male = isMale(gender);
+
+        const mappedRef = refs.find((r) => {
+          const lbl = (r.label || "").toLowerCase().trim();
+          if (
+            male &&
+            (lbl.includes("laki") ||
+              lbl.includes("pria") ||
+              lbl === "l" ||
+              lbl === "lk" ||
+              lbl.includes("male"))
+          )
+            return true;
+          if (
+            female &&
+            (lbl.includes("perem") ||
+              lbl.includes("wanita") ||
+              lbl === "p" ||
+              lbl === "pr" ||
+              lbl.includes("female"))
+          )
+            return true;
+          return false;
+        });
+
+        if (mappedRef) target = mappedRef;
+      }
     }
 
     if (
@@ -272,7 +336,7 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
     }
   }
 
-  // 3. Fallback: Analisis Rentang Teks Bebas / Plain Text (misal "4 - 11", "3,5 - 5", "< 10")
+  // Fallback Fleksibel: Analisis Teks Bebas (Regex Tingkat Lanjut)
   let rujukanStr = "";
   if (typeof configInput === "object") {
     rujukanStr = normalizeString(getValidReference(configInput));
@@ -280,25 +344,79 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
     rujukanStr = normalizeString(config.teks_bebas || refVal);
   }
 
-  if (rujukanStr.startsWith("≤") || rujukanStr.startsWith("<=")) {
-    const maxVal = parseFloat(rujukanStr.replace(/^<=|^≤/, "").trim());
-    if (!isNaN(maxVal) && valNum > maxVal) return "high";
-  } else if (rujukanStr.startsWith("<")) {
-    const maxVal = parseFloat(rujukanStr.replace("<", "").trim());
-    if (!isNaN(maxVal) && valNum >= maxVal) return "high";
-  } else if (rujukanStr.startsWith("≥") || rujukanStr.startsWith(">=")) {
-    const minVal = parseFloat(rujukanStr.replace(/^>=|^≥/, "").trim());
-    if (!isNaN(minVal) && valNum < minVal) return "low";
-  } else if (rujukanStr.startsWith(">")) {
-    const minVal = parseFloat(rujukanStr.replace(">", "").trim());
-    if (!isNaN(minVal) && valNum <= minVal) return "low";
-  } else if (rujukanStr.includes("-")) {
-    const matches = rujukanStr.match(/([\d\.]+)\s*-\s*([\d\.]+)/);
-    if (matches) {
-      const minVal = parseFloat(matches[1]);
-      const maxVal = parseFloat(matches[2]);
+  // Pemisah Multi-Gender Teks Bebas (L: ... | P: ...)
+  if (rujukanStr.includes("|") || rujukanStr.includes(";")) {
+    const parts = rujukanStr.split(/[|;]/);
+    const female = isFemale(gender);
+    const male = isMale(gender);
+
+    const matchedPart = parts.find((p) => {
+      const lower = p.toLowerCase();
+      if (
+        female &&
+        (lower.includes("p") ||
+          lower.includes("perem") ||
+          lower.includes("wanita"))
+      )
+        return true;
+      if (
+        male &&
+        (lower.includes("l") ||
+          lower.includes("laki") ||
+          lower.includes("pria"))
+      )
+        return true;
+      return false;
+    });
+
+    if (matchedPart) rujukanStr = matchedPart;
+  }
+
+  const cleanStr = rujukanStr.replace(/\s+/g, "");
+
+  // === [PERBAIKAN 2]: Percabangan Evaluasi Berbasis Angka vs Teks Bebas ===
+  if (!isNaN(valNum)) {
+    // Evaluasi berbasis angka dengan Regex Tangguh
+    const lteMatch = cleanStr.match(/(?:<=|≤)([\d.]+)/);
+    if (lteMatch) {
+      const maxVal = parseFloat(lteMatch[1]);
+      if (!isNaN(maxVal) && valNum > maxVal) return "high";
+      return "normal";
+    }
+
+    const ltMatch = cleanStr.match(/<([\d.]+)/);
+    if (ltMatch) {
+      const maxVal = parseFloat(ltMatch[1]);
+      if (!isNaN(maxVal) && valNum >= maxVal) return "high";
+      return "normal";
+    }
+
+    const gteMatch = cleanStr.match(/(?:>=|≥)([\d.]+)/);
+    if (gteMatch) {
+      const minVal = parseFloat(gteMatch[1]);
+      if (!isNaN(minVal) && valNum < minVal) return "low";
+      return "normal";
+    }
+
+    const gtMatch = cleanStr.match(/>([\d.]+)/);
+    if (gtMatch) {
+      const minVal = parseFloat(gtMatch[1]);
+      if (!isNaN(minVal) && valNum <= minVal) return "low";
+      return "normal";
+    }
+
+    const rangeMatch = cleanStr.match(/([\d.]+)-([\d.]+)/);
+    if (rangeMatch) {
+      const minVal = parseFloat(rangeMatch[1]);
+      const maxVal = parseFloat(rangeMatch[2]);
       if (!isNaN(minVal) && valNum < minVal) return "low";
       if (!isNaN(maxVal) && valNum > maxVal) return "high";
+    }
+  } else {
+    // Evaluasi berbasis teks bebas murni (misal: "Tidak Terdeteksi" atau "Negatif")
+    const cleanRefText = rujukanStr.trim().toLowerCase();
+    if (cleanRefText && cleanRefText !== "-") {
+      return valStrClean !== cleanRefText ? "abnormal" : "normal";
     }
   }
 
@@ -307,6 +425,8 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
 
 module.exports = {
   normalizeString,
+  isFemale,
+  isMale,
   getValidReference,
   parseRefConfig,
   getDisplayRefRange,
