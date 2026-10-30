@@ -1,10 +1,18 @@
-// controllers/registrationController.js
-
 const RegistrationModel = require("../models/registrationModel");
 const TestModel = require("../models/testModel");
 const prisma = require("../config/prisma");
 const path = require("node:path");
 const fs = require("node:fs");
+
+// sendLhuPdfNotification dan generator Patklin
+const {
+  sendRegistrationNotification,
+  sendLhuPdfNotification,
+} = require("../services/wahaService");
+const {
+  generatePatklinPdf,
+} = require("../services/pdfGenerators/patklinPdfGenerator");
+
 require("dotenv").config();
 
 const PUBLIC_RESULTS_DIR = path.join(__dirname, "..", "public", "results");
@@ -47,7 +55,6 @@ exports.getAllRegistrations = async (req, res) => {
   }
 };
 
-// Tambahkan fungsi ini di dalam controllers/registrationController.js
 exports.getRegistrationsByParameter = async (req, res) => {
   try {
     const { parameterName } = req.query;
@@ -104,7 +111,6 @@ exports.checkPatientByNik = async (req, res) => {
   try {
     const { nik } = req.params;
 
-    // Validasi dasar
     if (!nik || nik.length < 16) {
       return res.status(400).json({
         success: false,
@@ -189,11 +195,7 @@ exports.createRegistration = async (req, res) => {
     if (!data.petugas_input) {
       data.petugas_input = user.fullname;
     }
-    // =================================================================
-    // 🔥 TAMBAHKAN NORMALISASI TIMEZONE UNTUK REGISTRASI AWAL
-    // =================================================================
 
-    // 1. Perbaikan Tanggal Daftar
     if (data.tgl_daftar) {
       const jamDaftar = data.waktu_daftar
         ? `${data.waktu_daftar}:00`
@@ -201,17 +203,23 @@ exports.createRegistration = async (req, res) => {
       data.tgl_daftar = new Date(`${data.tgl_daftar}T${jamDaftar}+07:00`);
     }
 
-    // 2. Perbaikan Tanggal Lahir
     if (data.tgl_lahir) {
       data.tgl_lahir = new Date(`${data.tgl_lahir}T12:00:00+07:00`);
     }
 
-    // 3. Perbaikan Tanggal Pengambilan Sampel (jika ada)
     if (data.tgl_pengambilan) {
       data.tgl_pengambilan = new Date(`${data.tgl_pengambilan}T12:00:00+07:00`);
     }
-    // =================================================================
+
     const result = await RegistrationModel.create(data);
+
+    const dataToSend = { ...data, ...result };
+
+    if (dataToSend.no_kontak) {
+      sendRegistrationNotification(dataToSend).catch((waErr) => {
+        console.error("Gagal mengirim WA Registrasi:", waErr);
+      });
+    }
 
     res.status(201).json({
       success: true,
@@ -248,7 +256,6 @@ exports.startSampling = async (req, res) => {
         .json({ success: false, message: "Data tidak ditemukan" });
     }
 
-    // Update ke proses_sampling
     await RegistrationModel.setStatus(id, "proses_sampling");
 
     res.json({
@@ -272,9 +279,6 @@ exports.sendToLab = async (req, res) => {
         .json({ success: false, message: "Data tidak ditemukan" });
     }
 
-    // UX & Data Integrity FIX:
-    // Jika ini pasien rujukan dan langsung dilompatkan dari 'terdaftar' ke Lab,
-    // kita harus mengisi tgl_pengambilan (waktu serah terima) agar SLA Lab tidak error.
     if (
       registration.status === "terdaftar" &&
       registration.asal_sampel === "Rujukan"
@@ -289,7 +293,6 @@ exports.sendToLab = async (req, res) => {
         },
       });
     } else {
-      // Flow normal untuk pasien Mandiri dari Sampler
       await RegistrationModel.setStatus(id, "diterima_lab");
     }
 
@@ -307,7 +310,6 @@ exports.receiveSample = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Cek apakah registration ada
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res.status(404).json({
@@ -316,7 +318,6 @@ exports.receiveSample = async (req, res) => {
       });
     }
 
-    // Update status menjadi 'diterima_lab'
     await RegistrationModel.setStatus(id, "diterima_lab");
 
     res.json({
@@ -335,10 +336,9 @@ exports.receiveSample = async (req, res) => {
 exports.updateRegistration = async (req, res) => {
   try {
     const { id } = req.params;
-    let data = req.body; // Ubah const jadi let agar payload bisa dimanipulasi
+    let data = req.body;
     const user = req.user;
 
-    // 1. Ambil data asli dari database sebelum diupdate
     const existingData = await RegistrationModel.findById(id);
 
     if (!existingData) {
@@ -348,9 +348,7 @@ exports.updateRegistration = async (req, res) => {
       });
     }
 
-    // 2. LOGIKA PROTEKSI ALUR (BEST PRACTICE)
     if (existingData.status !== "terdaftar") {
-      // Blokir total untuk role input
       if (user.role === "input") {
         return res.status(403).json({
           success: false,
@@ -359,30 +357,25 @@ exports.updateRegistration = async (req, res) => {
         });
       }
 
-      // Untuk Admin/Role lain: MEREKA BOLEH EDIT TYPO NAMA/ALAMAT,
-      // TAPI DILARANG KERAS MENGUBAH ITEM PEMERIKSAAN.
-      // Kita hapus properti items dari payload agar model tidak mereset data test lab.
       if (data.items || data.pemeriksaan_ids) {
         delete data.items;
         delete data.pemeriksaan_ids;
-        delete data.total_biaya; // Biaya dikunci agar tidak berubah di tengah jalan
+        delete data.total_biaya;
         delete data.status_pembayaran;
       }
     }
 
-    // 🔥 TAMBAHKAN PERBAIKAN DI SINI (NORMALISASI TIMEZONE TGL DAFTAR)
     if (data.tgl_daftar) {
       const jamDaftar = data.waktu_daftar
         ? `${data.waktu_daftar}:00`
         : "12:00:00";
       data.tgl_daftar = new Date(`${data.tgl_daftar}T${jamDaftar}+07:00`);
     }
-    // 2. Perbaikan untuk Tanggal Lahir (Kunci ke Jam 12 Siang WIB)
+
     if (data.tgl_lahir) {
-      // Karena tidak ada jam lahir, kita set ke 12:00:00 dengan zona waktu lokal (+07:00)
       data.tgl_lahir = new Date(`${data.tgl_lahir}T12:00:00+07:00`);
     }
-    // 3. Lakukan update
+
     const registration = await RegistrationModel.update(id, data);
 
     res.json({
@@ -405,9 +398,8 @@ exports.updateRegistration = async (req, res) => {
 exports.deleteRegistration = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = req.user; // Data dari authMiddleware
+    const user = req.user;
 
-    // 1. Ambil data registrasi terlebih dahulu untuk cek status
     const registration = await RegistrationModel.findById(id);
 
     if (!registration) {
@@ -417,8 +409,6 @@ exports.deleteRegistration = async (req, res) => {
       });
     }
 
-    // 2. LOGIKA PROTEKSI:
-    // Jika user adalah 'input' tapi status BUKAN 'terdaftar', maka TOLAK.
     if (user.role === "input" && registration.status !== "terdaftar") {
       return res.status(403).json({
         success: false,
@@ -427,8 +417,7 @@ exports.deleteRegistration = async (req, res) => {
       });
     }
 
-    // 3. Eksekusi hapus (Admin lolos semua, Input lolos jika status 'terdaftar')
-    const deleted = await RegistrationModel.delete(id);
+    await RegistrationModel.delete(id);
 
     res.json({
       success: true,
@@ -475,7 +464,6 @@ exports.publishResults = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Cek apakah registration ada
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res.status(404).json({
@@ -484,7 +472,6 @@ exports.publishResults = async (req, res) => {
       });
     }
 
-    // Cek apakah semua test sudah selesai dan divalidasi
     const tests = await TestModel.getTestsByRegistrationId(id);
     if (tests.length === 0) {
       return res.status(400).json({
@@ -493,7 +480,6 @@ exports.publishResults = async (req, res) => {
       });
     }
 
-    // Cek status validation
     const allTestsCompleted = tests.every((t) => t.status === "completed");
     if (!allTestsCompleted) {
       return res.status(400).json({
@@ -517,15 +503,13 @@ exports.publishResults = async (req, res) => {
       });
     }
 
-    // Generate PDF
     const filename = `result_${registration.no_sampel_lab}_${Date.now()}.pdf`;
-    const filepath = path.join(PUBLIC_RESULTS_DIR, filename);
 
     stream.on("finish", async () => {
-      const baseUrl = process.env.BASE_URL || "http://localhost:3000";
+      const baseUrl =
+        process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id";
       const link = `${baseUrl}/public/results/${filename}`;
 
-      // Gunakan setLinkResult yang sudah ada
       await RegistrationModel.setLinkResult(id, link);
 
       res.json({
@@ -568,7 +552,6 @@ exports.startProcessing = async (req, res) => {
   }
 };
 
-// fungsi getRegistrationStats untuk dashboard yang lebih detail
 exports.getRegistrationStats = async (req, res) => {
   try {
     const sql = `
@@ -607,6 +590,7 @@ exports.getRegistrationStats = async (req, res) => {
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
 exports.verifyRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -619,14 +603,12 @@ exports.verifyRegistration = async (req, res) => {
         .json({ success: false, message: "Data tidak ditemukan" });
     }
 
-    // REFACTORING: Izinkan Lab memverifikasi (sesuai case role merangkap)
     if (!["lab", "admin"].includes(user.role)) {
       return res.status(403).json({
         success: false,
         message: "Akses ditolak untuk melakukan verifikasi",
       });
     }
-    // Teks fullname otomatis masuk ke field `verifikator` untuk tampil di LHU
     await RegistrationModel.setVerified(id, user.fullname);
 
     res.json({
@@ -641,6 +623,9 @@ exports.verifyRegistration = async (req, res) => {
   }
 };
 
+// =================================================================
+// NOTIFIKASI LHU SELESAI (ACC FINAL VALIDATOR)
+// =================================================================
 exports.finalizeRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -668,9 +653,39 @@ exports.finalizeRegistration = async (req, res) => {
 
     const validatorName = user.fullname;
     await RegistrationModel.setStatusAndValidator(id, "selesai", validatorName);
+
+    // Ambil data terbaru dari DB
+    const updatedRegistration = await RegistrationModel.findById(id);
+
+    // Ambil hasil tes parameter pasien untuk dirender ke PDF
+    const tests = await TestModel.getTestsByRegistrationId(id);
+
+    if (updatedRegistration && updatedRegistration.no_kontak) {
+      //  PDF LHU asli menggunakan Puppeteer (Template Patklin)
+      const pdfPublicUrl = await generatePatklinPdf(
+        { ...updatedRegistration, validator: validatorName },
+        tests,
+      );
+
+      // Simpan link PDF fisik asli tersebut ke database LIMS
+      await RegistrationModel.setLinkResult(id, pdfPublicUrl);
+
+      const pdfFileName = `LHU_${updatedRegistration.no_reg || "LAB"}.pdf`;
+
+      // Kirimkan file PDF fisik asli tersebut ke WhatsApp Pasien
+      sendLhuPdfNotification(
+        updatedRegistration,
+        pdfPublicUrl,
+        pdfFileName,
+      ).catch((waErr) => {
+        console.error("Gagal mengirim WA PDF LHU:", waErr);
+      });
+    }
+
     res.json({
       success: true,
-      message: "Registrasi telah diselesaikan dan siap cetak LHU",
+      message:
+        "Registrasi telah diselesaikan dan LHU terbit dikirim ke WA pasien",
     });
   } catch (err) {
     console.error("Error finalizing registration:", err);
@@ -699,7 +714,6 @@ exports.getAllTimeStats = async (req, res) => {
       data:
         result.length > 0
           ? {
-              // Sekali lagi, parsing ke Number agar JSON aman
               total: Number(data.total || 0),
               terdaftar: Number(data.terdaftar || 0),
               diterima_lab: Number(data.diterima_lab || 0),
@@ -798,7 +812,6 @@ exports.uploadCustomLHU = async (req, res) => {
         .json({ success: false, message: "File dokumen LHU tidak ditemukan" });
     }
 
-    // 1. Cek apakah ada file custom LHU lama. Jika ada, hapus dari server agar storage tidak penuh
     const existingData = await RegistrationModel.findById(id);
     if (
       existingData &&
@@ -812,15 +825,23 @@ exports.uploadCustomLHU = async (req, res) => {
       }
     }
 
-    const baseUrl = process.env.BASE_URL || "http://localhost:3000";
+    const baseUrl = process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id";
     const link = `${baseUrl}/public/results/${req.file.filename}`;
 
-    // Menggunakan fungsi yang sudah ada di model untuk update link
     await RegistrationModel.setLinkResult(id, link);
+
+    if (existingData && existingData.no_kontak) {
+      sendLhuPdfNotification(existingData, link, req.file.filename).catch(
+        (waErr) => {
+          console.error("Gagal mengirim WA Custom LHU:", waErr);
+        },
+      );
+    }
 
     res.json({
       success: true,
-      message: "Dokumen LHU Custom berhasil diunggah",
+      message:
+        "Dokumen LHU Custom berhasil diunggah & dikirim ke WhatsApp pasien",
       data: { link_hasil: link },
     });
   } catch (err) {
@@ -843,7 +864,6 @@ exports.deleteCustomLHU = async (req, res) => {
         .json({ success: false, message: "Dokumen LHU tidak ditemukan" });
     }
 
-    // Pastikan hanya bisa menghapus custom LHU (bukan yang auto-generate)
     if (existingData.link_hasil.includes("custom_lhu_")) {
       const filename = existingData.link_hasil.split("/").pop();
       const filePath = path.join(PUBLIC_RESULTS_DIR, filename);
@@ -853,7 +873,6 @@ exports.deleteCustomLHU = async (req, res) => {
       }
     }
 
-    // Set link hasil kembali menjadi null (kembali ke state awal/auto-generate)
     await RegistrationModel.setLinkResult(id, null);
 
     res.json({

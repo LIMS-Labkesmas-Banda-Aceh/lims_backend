@@ -16,20 +16,33 @@ const settingRoutes = require("./routes/settingRoutes");
 const keslingRoutes = require("./routes/keslingRoutes");
 const logRoutes = require("./routes/logRoutes");
 
-const { startAutomatedBackup } = require("./utils/backupDatabase");
-const { triggerManualBackup } = require("./utils/backupDatabase");
+const { startAutomatedBackup, triggerManualBackup } = require("./utils/backupDatabase");
+const { startAutomatedPdfCleanup } = require("./utils/cleanupPdf");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
+// Dynamic CORS Configuration
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  "http://localhost:5173",
+  "https://lims.labkesmas-aceh.go.id",
+].filter(Boolean);
+
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: (origin, callback) => {
+      // Izinkan jika tanpa origin (misal Server-to-Server / WAHA / Postman) atau terdaftar di allowedOrigins
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
-  }),
+  })
 );
 
 app.use(bodyParser.json({ limit: "10mb" }));
@@ -46,13 +59,14 @@ if (!fs.existsSync(resultsDir)) {
   fs.mkdirSync(resultsDir, { recursive: true });
 }
 
+// Membuka folder public & results ke publik
 app.use("/public", express.static(publicDir));
 app.use("/results", express.static(resultsDir));
 
 // Logging middleware
 app.use((req, res, next) => {
   console.log(
-    `${new Date().toISOString()} - ${req.method} ${req.url} - IP: ${req.ip}`,
+    `${new Date().toISOString()} - ${req.method} ${req.url} - IP: ${req.ip}`
   );
   next();
 });
@@ -121,10 +135,7 @@ app.get(
   authenticate,
   authorize(["admin"]),
   (req, res) => {
-    // Log siapa admin yang memicu backup (Opsional tapi bagus untuk audit)
     console.log(`[Audit] Admin ${req.user.username} memicu backup manual.`);
-
-    // Jalankan fungsi backup di background
     triggerManualBackup();
 
     res.json({
@@ -132,10 +143,10 @@ app.get(
       message:
         "Proses backup manual sedang dijalankan di background. Silakan cek terminal/console untuk melihat statusnya.",
     });
-  },
+  }
 );
 
-// Handle 404 - menggunakan app.all('*') yang benar
+// Handle 404
 app.all("*", (req, res) => {
   res.status(404).json({
     success: false,
@@ -156,7 +167,6 @@ app.all("*", (req, res) => {
 app.use((err, req, res, next) => {
   console.error("Server error:", err);
 
-  // Jika error JWT
   if (err.name === "JsonWebTokenError") {
     return res.status(401).json({
       success: false,
@@ -164,7 +174,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Jika error token expired
   if (err.name === "TokenExpiredError") {
     return res.status(401).json({
       success: false,
@@ -172,7 +181,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Jika error koneksi database
   if (err.code === "ECONNREFUSED") {
     return res.status(503).json({
       success: false,
@@ -190,10 +198,11 @@ app.use((err, req, res, next) => {
 // Start server
 app.listen(PORT, () => {
   startAutomatedBackup();
+  startAutomatedPdfCleanup();
   console.log(`✅ Server running on port ${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || "development"}`);
   console.log(
-    `🔗 Frontend URL: ${process.env.FRONTEND_URL || "http://localhost:5173"}`,
+    `🔗 Frontend URL: ${process.env.FRONTEND_URL || "http://localhost:5173"}`
   );
   console.log(`📁 Public directory: ${publicDir}`);
   console.log(`📁 Results directory: ${resultsDir}`);
