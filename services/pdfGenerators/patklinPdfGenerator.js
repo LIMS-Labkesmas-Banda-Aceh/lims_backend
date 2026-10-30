@@ -242,8 +242,8 @@ async function generatePatklinPdf(data, tests = []) {
           display: table-row-group;
         }
 
-        .header-kop { text-align: center; margin-bottom: 8px; }
-        .header-kop img { width: 100%; max-height: 110px; object-fit: contain; }
+        .header-kop { text-align: center; margin-bottom: 8px; width: 100%; }
+        .header-kop img { width: 100%; height: auto; display: block; }
         .title { text-align: center; font-weight: bold; font-size: 13px; margin: 8px 0 10px 0; }
         
         .grid-info { display: flex; justify-content: space-between; gap: 20px; margin-bottom: 12px; }

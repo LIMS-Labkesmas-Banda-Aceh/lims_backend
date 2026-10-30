@@ -16,6 +16,14 @@ function formatToWahaJid(phone) {
   return `${cleaned}@c.us`;
 }
 
+// Helper untuk membersihkan tanda kutip berlebih
+function cleanText(val) {
+  if (!val) return "-";
+  let str = String(val).trim();
+  str = str.replace(/^["']|["']$/g, "");
+  return str === "" ? "-" : str;
+}
+
 /**
  * Kirim Pesan Teks Notifikasi Pendaftaran Pasien
  */
@@ -24,22 +32,24 @@ async function sendRegistrationNotification(data) {
     const chatId = formatToWahaJid(data.no_kontak || data.no_telepon);
     if (!chatId) return null;
 
-    const nama = data.nama_pasien || data.nama_pelanggan || "Pasien";
-    const noReg = data.no_reg || "-";
-    const nikInfo = data.nik ? `\nNIK: ${data.nik}` : "";
+    const nama = cleanText(data.nama_pasien || data.nama_pelanggan || "Pasien");
+    const noReg = cleanText(data.no_reg);
+    const nik = cleanText(data.nik);
 
     const message =
-      `Halo ${nama},\n\n` +
-      `Terima kasih telah melakukan pendaftaran pemeriksaan laboratorium di Balai Labkesmas Banda Aceh.\n\n` +
-      `Berikut data pendaftaran kamu:\n` +
-      `No. Registrasi: ${noReg}` +
-      `${nikInfo}\n\n` +
-      `-------------------------------------\n` +
-      `Cara Cek Status & Download Hasil Lab:\n` +
-      `Kamu dapat memantau proses pemeriksaan dan mengunduh hasil (LHU) secara berkala melalui tautan berikut:\n` +
-      `https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
-      `Petunjuk: Masukkan NIK dan No. Registrasi di atas pada halaman tracking.\n\n` +
-      `Jika ada pertanyaan lebih lanjut, silakan hubungi petugas kami. Semoga sehat selalu.`;
+      `Assalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Yth. Bapak/Ibu *${nama}*\n\n` +
+      `Terima kasih telah melakukan pendaftaran pemeriksaan laboratorium di Balai Laboratorium Kesehatan Masyarakat Banda Aceh. Kepercayaan Anda merupakan prioritas bagi kami.\n\n` +
+      `Berikut adalah rincian data pendaftaran Anda:\n` +
+      `- No. Registrasi: *${noReg}*\n` +
+      `- NIK: *${nik}*\n\n` +
+      `Cara Cek Status & Unduh Hasil Lab (LHU): Anda dapat memantau progres pemeriksaan secara berkala serta mengunduh Laporan Hasil Uji (LHU) melalui tautan berikut: 👉 https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
+      `Petunjuk: Masukkan NIK dan No. Registrasi di atas pada halaman pelacakan yang tersedia.\n\n` +
+      `Jika terdapat hal yang ingin dikonfirmasi, silakan menghubungi petugas kami.\n\n` +
+      `Salam sehat selalu.\n` +
+      `Wassalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Hormat kami,\n` +
+      `*Balai Laboratorium Kesehatan Masyarakat Banda Aceh*`;
 
     const res = await fetch(`${WAHA_URL}/api/sendText`, {
       method: "POST",
@@ -70,20 +80,25 @@ async function sendLhuPdfNotification(data, pdfPublicUrl, filename) {
     const chatId = formatToWahaJid(data.no_kontak || data.no_telepon);
     if (!chatId) return null;
 
-    const nama = data.nama_pasien || data.nama_pelanggan || "Pasien";
-    const noReg = data.no_reg || "-";
-    const nikInfo = data.nik ? `\nNIK: ${data.nik}` : "";
+    const nama = cleanText(data.nama_pasien || data.nama_pelanggan || "Pasien");
+    const noReg = cleanText(data.no_reg);
+    const nik = cleanText(data.nik);
 
     const caption =
-      `Halo ${nama},\n\n` +
-      `Hasil pemeriksaan laboratorium kamu di Balai Labkesmas Banda Aceh telah selesai dan resmi diterbitkan.\n\n` +
-      `Detail Pemeriksaan:\n` +
-      `No. Registrasi: ${noReg}` +
-      `${nikInfo}\n\n` +
-      `Dokumen LHU (Laporan Hasil Uji) resmi telah dilampirkan bersama pesan ini dalam bentuk PDF.\n\n` +
-      `Kamu juga dapat mengunduhnya kapan saja secara mandiri melalui tautan berikut:\n` +
-      `https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
-      `Terima kasih atas kepercayaan kamu. Semoga sehat selalu.`;
+      `Assalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Yth. Bapak/Ibu *${nama}*,\n` +
+      `Hasil pemeriksaan laboratorium Anda di Balai Laboratorium Kesehatan Masyarakat Banda Aceh telah selesai dan resmi diterbitkan.\n\n` +
+      `Berikut adalah rincian data pemeriksaan Anda:\n` +
+      `- No. Registrasi: *${noReg}*\n` +
+      `- NIK: *${nik}*\n\n` +
+      `Dokumen LHU (PDF) terlampir pada pesan ini. Anda juga dapat mengunduhnya mandiri melalui:\n` +
+      `🔗 https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
+      `Untuk membantu kami meningkatkan kualitas layanan, mohon kesediaannya mengisi survey kepuasan melalui tautan berikut:\n` +
+      `📋 https://s.kemkes.go.id/surveykepuasanblkmaceh\n\n` +
+      `Terima kasih atas kepercayaan Anda. Salam sehat selalu.\n\n` +
+      `Wassalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Hormat kami,\n` +
+      `*Balai Laboratorium Kesehatan Masyarakat Banda Aceh*`;
 
     // ----------------------------------------------------------------------
     // CARI FILE LOKAL DENGAN BEBERAPA KEMUNGKINAN PATH
@@ -103,14 +118,13 @@ async function sendLhuPdfNotification(data, pdfPublicUrl, filename) {
       }
     }
 
-    // Pengecekan apakah benar-benar di server kantor (Production sesungguhnya)
     const isRealProductionServer =
       process.env.NODE_ENV === "production" &&
       process.env.IS_SERVER_KANTOR === "true";
 
     if (pdfLocalPath && !isRealProductionServer) {
       console.log(
-        " [WAHA] Mode Testing/Lokal: Mengirim PDF via Base64 Payload...",
+        "ℹ️ [WAHA] Mode Testing/Lokal: Mengirim PDF via Base64 Payload...",
       );
       const pdfBuffer = fs.readFileSync(pdfLocalPath);
       filePayload = {
@@ -120,7 +134,7 @@ async function sendLhuPdfNotification(data, pdfPublicUrl, filename) {
       };
     } else {
       console.log(
-        "[WAHA] Mode Production Server Kantor: Mengirim PDF via URL Link Gateway...",
+        "🚀 [WAHA] Mode Production Server Kantor: Mengirim PDF via URL Link Gateway...",
         pdfPublicUrl,
       );
       filePayload = {

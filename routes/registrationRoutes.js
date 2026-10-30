@@ -198,6 +198,14 @@ router.put(
   controller.publishResults,
 );
 
+// Kirim WA Manual LHU (Manajemen / Admin)
+router.post(
+  "/:id/send-wa",
+  authenticate,
+  authorize(["manajemen", "admin"]),
+  controller.sendWahaPdfManual,
+);
+
 // Upload Custom LHU (Hasil Lab Uji)
 router.post(
   "/:id/upload-lhu",

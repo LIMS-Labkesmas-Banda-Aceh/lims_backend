@@ -671,21 +671,12 @@ exports.finalizeRegistration = async (req, res) => {
       await RegistrationModel.setLinkResult(id, pdfPublicUrl);
 
       const pdfFileName = `LHU_${updatedRegistration.no_reg || "LAB"}.pdf`;
-
-      // Kirimkan file PDF fisik asli tersebut ke WhatsApp Pasien
-      sendLhuPdfNotification(
-        updatedRegistration,
-        pdfPublicUrl,
-        pdfFileName,
-      ).catch((waErr) => {
-        console.error("Gagal mengirim WA PDF LHU:", waErr);
-      });
     }
 
     res.json({
       success: true,
       message:
-        "Registrasi telah diselesaikan dan LHU terbit dikirim ke WA pasien",
+        "Registrasi telah divalidasi dan dokumen LHU resmi berhasil diterbitkan.",
     });
   } catch (err) {
     console.error("Error finalizing registration:", err);
@@ -830,14 +821,6 @@ exports.uploadCustomLHU = async (req, res) => {
 
     await RegistrationModel.setLinkResult(id, link);
 
-    if (existingData && existingData.no_kontak) {
-      sendLhuPdfNotification(existingData, link, req.file.filename).catch(
-        (waErr) => {
-          console.error("Gagal mengirim WA Custom LHU:", waErr);
-        },
-      );
-    }
-
     res.json({
       success: true,
       message:
@@ -885,6 +868,85 @@ exports.deleteCustomLHU = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Terjadi kesalahan pada server saat menghapus dokumen",
+    });
+  }
+};
+
+exports.sendWahaPdfManual = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Ambil data registrasi pasien
+    const registration = await RegistrationModel.findById(id);
+
+    if (!registration) {
+      return res.status(404).json({
+        success: false,
+        message: "Data registrasi tidak ditemukan",
+      });
+    }
+
+    if (!registration.no_kontak) {
+      return res.status(400).json({
+        success: false,
+        message: "Nomor WhatsApp/kontak pasien tidak tersedia",
+      });
+    }
+
+    // Tentukan nama file & URL PDF
+    let filename = "";
+    let pdfPublicUrl = "";
+
+    // Jika ada file custom upload, prioritaskan file custom tersebut
+    if (
+      registration.link_hasil &&
+      registration.link_hasil.includes("custom_lhu_")
+    ) {
+      filename = registration.link_hasil.split("/").pop();
+      pdfPublicUrl = registration.link_hasil;
+      console.log(`ℹ[WAHA Manual] Mengirimkan File CUSTOM UPLOAD: ${filename}`);
+    } else {
+      // Jika belum ada custom upload, gunakan PDF standar hasil generate Puppeteer
+      filename = `LHU_${registration.no_reg || "LAB"}.pdf`;
+      pdfPublicUrl = `${process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id"}/public/results/${filename}`;
+      console.log(
+        `ℹ[WAHA Manual] Mengirimkan File GENERATE STANDAR: ${filename}`,
+      );
+    }
+
+    // Eksekusi pengiriman via WAHA
+    const wahaResult = await sendLhuPdfNotification(
+      registration,
+      pdfPublicUrl,
+      filename,
+    );
+
+    if (!wahaResult) {
+      return res.status(500).json({
+        success: false,
+        message: "Gagal mengirim pesan WhatsApp. Cek koneksi server WAHA.",
+      });
+    }
+
+    const currentCount = registration.wa_sent_count || 0;
+    await prisma.registrations.update({
+      where: { id: parseInt(id) },
+      data: {
+        wa_sent_count: currentCount + 1,
+        last_wa_sent_at: new Date(),
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: `File LHU (${filename}) berhasil dikirim ke WhatsApp pasien!`,
+      data: wahaResult,
+    });
+  } catch (err) {
+    console.error("Error Send WA Manual:", err);
+    return res.status(500).json({
+      success: false,
+      message: "Server error saat mengirim WhatsApp",
     });
   }
 };

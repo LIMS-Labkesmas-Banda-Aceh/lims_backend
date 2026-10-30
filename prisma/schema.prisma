@@ -138,6 +138,8 @@ model registrations {
   kondisi_sampel        String?                          @db.VarChar(100)
   registration_details  registration_details[]
   registration_tests    registration_tests[]
+  wa_sent_count         Int?                            @default(0)
+  last_wa_sent_at       DateTime?                       @db.Timestamp(0)
 }
 
 model system_settings {
