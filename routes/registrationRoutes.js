@@ -5,17 +5,16 @@ const router = express.Router();
 const controller = require("../controllers/registrationController");
 const { authenticate, authorize } = require("../middleware/authMiddleware");
 const upload = require("../middleware/uploadMiddleware");
-// Pastikan variabel import controller menggunakan huruf kecil di depannya
-const registrationController = require("../controllers/registrationController");
 
-// Saat mendaftarkan rute, gunakan nama variabel yang sama:
+// -----------------------------------------------------------------
+// 1. PUBLIC / UTILITY / SEARCH ROUTES (SEBELUM /:id)
+// -----------------------------------------------------------------
 router.get(
   "/filter-by-parameter",
   authenticate,
-  registrationController.getRegistrationsByParameter,
+  controller.getRegistrationsByParameter,
 );
 
-// KHUSUS LAB (Data Anonim)
 router.get(
   "/lab-queue",
   authenticate,
@@ -23,7 +22,6 @@ router.get(
   controller.getLabQueue,
 );
 
-// Stats untuk dashboard
 router.get(
   "/stats",
   authenticate,
@@ -69,7 +67,32 @@ router.get(
   controller.getFinanceDashboard,
 );
 
-// Manajemen / Input / Admin (Full Data)
+router.get(
+  "/last-invoice",
+  authenticate,
+  authorize(["admin", "kasir"]),
+  controller.getLastInvoice,
+);
+
+router.get("/next-rm", authenticate, controller.getNextRm);
+
+router.get(
+  "/check-nik/:nik",
+  authenticate,
+  authorize(["input", "admin", "manajemen"]),
+  controller.checkPatientByNik,
+);
+
+router.get(
+  "/check-rm/:rm",
+  authenticate,
+  authorize(["input", "admin", "manajemen"]),
+  controller.checkPatientByRm,
+);
+
+// -----------------------------------------------------------------
+// 2. MAIN REGISTRATION & ID ROUTES
+// -----------------------------------------------------------------
 router.get(
   "/",
   authenticate,
@@ -83,27 +106,6 @@ router.get(
     "manajemen",
   ]),
   controller.getAllRegistrations,
-);
-router.get(
-  "/check-nik/:nik",
-  authenticate,
-  authorize(["input", "admin", "manajemen"]),
-  controller.checkPatientByNik,
-);
-
-router.get(
-  "/last-invoice",
-  authenticate,
-  authorize(["admin", "kasir"]),
-  controller.getLastInvoice,
-);
-
-router.get("/next-rm", authenticate, controller.getNextRm);
-router.get(
-  "/check-rm/:rm",
-  authenticate,
-  authorize(["input", "admin", "manajemen"]),
-  controller.checkPatientByRm,
 );
 
 router.get(
@@ -120,18 +122,21 @@ router.get(
   ]),
   controller.getRegistrationById,
 );
+
 router.post(
   "/",
   authenticate,
   authorize(["input", "admin"]),
   controller.createRegistration,
 );
+
 router.put(
   "/:id",
   authenticate,
   authorize(["input", "admin", "kasir", "manajemen"]),
   controller.updateRegistration,
 );
+
 router.delete(
   "/:id",
   authenticate,
@@ -139,6 +144,9 @@ router.delete(
   controller.deleteRegistration,
 );
 
+// -----------------------------------------------------------------
+// 3. ACTIONS & WORKFLOW
+// -----------------------------------------------------------------
 router.put(
   "/:id/receive",
   authenticate,
@@ -160,13 +168,13 @@ router.put(
   controller.sendToLab,
 );
 
-// --- LAB ACTIONS ---
 router.put(
   "/:id/start-process",
   authenticate,
   authorize(["lab", "admin"]),
   controller.startProcessing,
 );
+
 router.put(
   "/:id/spesimen",
   authenticate,
@@ -174,15 +182,13 @@ router.put(
   controller.updateSpesimen,
 );
 
-// ---  ACTIONS ---
 router.put(
   "/:id/verify",
   authenticate,
-  authorize(["", "lab", "admin"]),
+  authorize(["lab", "admin"]),
   controller.verifyRegistration,
 );
 
-// --- VALIDATOR ACTIONS ---
 router.put(
   "/:id/finalize",
   authenticate,
@@ -190,7 +196,6 @@ router.put(
   controller.finalizeRegistration,
 );
 
-// Publish Results
 router.put(
   "/:id/publish",
   authenticate,
@@ -198,7 +203,6 @@ router.put(
   controller.publishResults,
 );
 
-// Kirim WA Manual LHU (Manajemen / Admin)
 router.post(
   "/:id/send-wa",
   authenticate,
@@ -206,7 +210,6 @@ router.post(
   controller.sendWahaPdfManual,
 );
 
-// Upload Custom LHU (Hasil Lab Uji)
 router.post(
   "/:id/upload-lhu",
   authenticate,
@@ -215,14 +218,6 @@ router.post(
   controller.uploadCustomLHU,
 );
 
-router.put(
-  "/:id/receive",
-  authenticate,
-  authorize(["sampler", "admin"]),
-  controller.receiveSample,
-);
-
-// Hapus Custom LHU
 router.delete(
   "/:id/custom-lhu",
   authenticate,

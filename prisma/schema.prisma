@@ -32,7 +32,7 @@ model master_pemeriksaan {
   master_instalasi              master_instalasi?               @relation(fields: [instalasi_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_mp_instalasi")
   master_pemeriksaan_parameters master_pemeriksaan_parameters[]
   registration_details          registration_details[]
-  kesling_details               kesling_details[]               // Relasi baru untuk Kesling ke Master Pemeriksaan
+
 
   @@index([instalasi_id], map: "fk_mp_instalasi")
 }
@@ -138,8 +138,15 @@ model registrations {
   kondisi_sampel        String?                          @db.VarChar(100)
   registration_details  registration_details[]
   registration_tests    registration_tests[]
-  wa_sent_count         Int?                            @default(0)
-  last_wa_sent_at       DateTime?                       @db.Timestamp(0)
+
+  // LOGS & STATUS PENGECEKAN WHATSAPP
+  wa_reg_status         String?                          @default("pending") @db.VarChar(20) // pending | success | failed
+  wa_reg_sent_at        DateTime?                        @db.Timestamp(0)
+  wa_lhu_status         String?                          @default("pending") @db.VarChar(20) // pending | success | failed
+  wa_lhu_sent_at        DateTime?                        @db.Timestamp(0)
+  wa_sent_count         Int?                             @default(0)
+  last_wa_sent_at       DateTime?                        @db.Timestamp(0)
+  
 }
 
 model system_settings {
@@ -154,74 +161,7 @@ enum registrations_jenis_kelamin {
   P
 }
 
-// --- TABEL KESEHATAN LINGKUNGAN & VEKTOR (KESLING) 
-model kesling_registrations {
-  id                    Int       @id @default(autoincrement())
-  no_reg                String    @unique @db.VarChar(50)
-  kategori              String    @db.VarChar(50)  
-  nama_pelanggan        String    @db.VarChar(150)
-  alamat_pelanggan      String?   @db.Text
-  no_telepon            String?   @db.VarChar(30)
-  pengujian             String?   @db.VarChar(255)
-  nomor_sampel          String?   @unique @db.VarChar(100)
-  kondisi_sampel        String?   @db.VarChar(100)
-  asal_sampel           String?   @db.VarChar(100)
-  kode_laboratorium     String?   @db.VarChar(100)
-  tempat_analisa        String?   @db.VarChar(150)
-  tgl_penerimaan        DateTime? @db.Date
-  tgl_analisa           DateTime? @db.Date
-  tgl_pelaporan         DateTime? @db.Date
-  is_sample_picked_up   Boolean   @default(false)
-  status                String?   @default("terdaftar") @db.VarChar(50)
-  catatan               String?   @db.Text
-  petugas_input         String?   @db.VarChar(50)
-  last_sample_seq       Int?      @default(0)
-  total_biaya           Decimal?  @default(0.00) @db.Decimal(15, 2)
-  
-  created_at            DateTime  @default(now()) @db.Timestamp(0)
-  updated_at            DateTime  @default(now()) @db.Timestamp(0)
 
-  
-  kesling_details       kesling_details[]
-  kesling_tests         kesling_tests[]
-
-  @@map("kesling_registrations")
-}
-
-model kesling_details {
-  id                    Int                @id @default(autoincrement())
-  kesling_registration_id Int
-  pemeriksaan_id        Int
-  harga_saat_ini        Decimal            @db.Decimal(12, 2)
-  
-  kesling_registrations kesling_registrations @relation(fields: [kesling_registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_kesling_details_reg")
-  master_pemeriksaan    master_pemeriksaan    @relation(fields: [pemeriksaan_id], references: [id], onUpdate: Restrict, map: "fk_kesling_details_master")
-
-  @@index([kesling_registration_id], map: "idx_kesling_reg_id")
-  @@index([pemeriksaan_id], map: "idx_kesling_pemeriksaan_id")
-  @@map("kesling_details")
-}
-
-// Tabel Parameter Uji Kesling (Mirip registration_tests untuk Patologi Klinik)
-model kesling_tests {
-  id                    Int                   @id @default(autoincrement())
-  kesling_registration_id Int
-  pemeriksaan_name      String?               @db.VarChar(255)
-  parameter_name        String                @db.VarChar(255)
-  nilai                 String?               @db.VarChar(255)
-  satuan                String?               @db.VarChar(50)
-  nilai_rujukan         String?               @db.Text
-  deskripsi_rujukan     String?               @db.Text
-  metode                String?               @db.VarChar(100)
-  status                String?               @default("pending") @db.VarChar(50)
-  created_at            DateTime              @default(now()) @db.Timestamp(0)
-  updated_at            DateTime              @default(now()) @db.Timestamp(0)
-
-  kesling_registrations kesling_registrations @relation(fields: [kesling_registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_kesling_tests_reg")
-
-  @@index([kesling_registration_id], map: "idx_kesling_tests_reg")
-  @@map("kesling_tests")
-}
 
 // enum
 enum users_role {
@@ -263,7 +203,8 @@ model users {
   username           String               @db.VarChar(50)
   fullname           String?              @db.VarChar(100)
   password           String               @db.VarChar(255)
-  role               users_role?          @default(input)
+  role               users_role?          @default(input) // data lama
+  roles              user_roles[]
   created_at         DateTime             @default(now()) @db.Timestamp(0)
   updated_at         DateTime             @default(now()) @db.Timestamp(0)
   instalasi_id       Int?
@@ -278,7 +219,14 @@ model users {
 }
 
 // logs aktivitas
-// Tambahkan di schema.prisma
+model user_roles {
+  user_id Int
+  role    users_role
+  user    users      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, role])
+  @@map("user_roles")
+}
 
 model login_logs {
   id         Int      @id @default(autoincrement())

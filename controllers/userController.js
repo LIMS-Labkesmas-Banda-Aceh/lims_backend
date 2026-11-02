@@ -5,7 +5,8 @@ require("dotenv").config();
 
 exports.register = async (req, res) => {
   try {
-    const { username, password, fullname, role, instalasi_id } = req.body;
+    const { username, password, fullname, roles, role, instalasi_id } =
+      req.body;
 
     if (!username || !password || !fullname) {
       return res.status(400).json({
@@ -23,24 +24,32 @@ exports.register = async (req, res) => {
       });
     }
 
+    // Normalisasi input 'roles' (array) atau 'role' (fallback string)
+    let userRoles = roles || (role ? [role] : ["input"]);
+    if (!Array.isArray(userRoles)) userRoles = [userRoles];
+
+    // Cek jika mengandung role 'lab'
+    const isLabUser = userRoles.includes("lab");
+
     const user = await UserModel.createUser({
       username,
       password,
       fullname,
-      role,
+      roles: userRoles,
+      //Pastikan instalasi_id di-parse ke Number jika ada nilainya
       instalasi_id:
-        ["lab"].includes(role) && instalasi_id !== "" ? instalasi_id : null,
+        isLabUser &&
+        instalasi_id !== undefined &&
+        instalasi_id !== "" &&
+        instalasi_id !== null
+          ? Number(instalasi_id)
+          : null,
     });
 
     res.status(201).json({
       success: true,
       message: "User created successfully",
-      data: {
-        id: user.id,
-        username: user.username,
-        fullname: user.fullname,
-        role: user.role,
-      },
+      data: user, // Mengembalikan data lengkap user yang sudah diformat dari model
     });
   } catch (err) {
     console.error("Error registering user:", err);
@@ -62,7 +71,8 @@ exports.login = async (req, res) => {
       });
     }
 
-    const user = await UserModel.findByUsername(username);
+    // Ambil data user beserta hash password-nya
+    const user = await UserModel.findByUsernameWithPassword(username);
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -78,7 +88,7 @@ exports.login = async (req, res) => {
       });
     }
 
-    // CATAT LOG LOGIN DI SINI SEBELUM MENGIRIM RESPONSE
+    // Log login
     try {
       const ipAddress =
         req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
@@ -86,15 +96,15 @@ exports.login = async (req, res) => {
       await LogModel.createLoginLog(user.id, ipAddress, userAgent);
     } catch (logErr) {
       console.error("Gagal mencatat log login:", logErr);
-      // Jangan return error ke user agar login utama tidak terganggu
     }
 
+    // Payload JWT menyimpan array `roles`
     const token = jwt.sign(
       {
         id: user.id,
         username: user.username,
         fullname: user.fullname,
-        role: user.role,
+        roles: user.roles, // Array of strings: ["input", "kasir"]
         instalasi_id: user.instalasi_id,
       },
       process.env.JWT_SECRET || "your-secret-key",
@@ -110,7 +120,7 @@ exports.login = async (req, res) => {
           id: user.id,
           username: user.username,
           fullname: user.fullname,
-          role: user.role,
+          roles: user.roles,
           instalasi_id: user.instalasi_id,
         },
       },
@@ -133,7 +143,7 @@ exports.getProfile = async (req, res) => {
         id: user.id,
         username: user.username,
         fullname: user.fullname,
-        role: user.role,
+        roles: user.roles || [],
         instalasi_id: user.instalasi_id,
       },
     });
@@ -167,20 +177,31 @@ exports.updateUser = async (req, res) => {
   try {
     const { id } = req.params;
     const data = req.body;
-    // Ambil data user saat ini untuk cek role bawaan jika tidak ada di req.body
+
     const currentUser = await UserModel.findById(id);
     if (!currentUser) {
       return res
         .status(404)
         .json({ success: false, message: "User tidak ditemukan" });
     }
-    // FIX: Pastikan yang bukan lab di-set null instalasinya
-    const roleToCheck = data.role || currentUser.role;
-    if (!["lab"].includes(roleToCheck)) {
-      data.instalasi_id = null;
-    } else if (data.instalasi_id) {
-      data.instalasi_id = Number(data.instalasi_id);
+
+    // Normalisasi roles
+    let rolesToCheck = currentUser.roles;
+    if (data.roles) {
+      rolesToCheck = Array.isArray(data.roles) ? data.roles : [data.roles];
+      data.roles = rolesToCheck;
+    } else if (data.role) {
+      rolesToCheck = [data.role];
+      data.roles = rolesToCheck;
     }
+
+    // Jika tidak ada role 'lab', instalasi_id harus null
+    if (!rolesToCheck.includes("lab")) {
+      data.instalasi_id = null;
+    } else if (data.instalasi_id !== undefined && data.instalasi_id !== "") {
+      data.instalasi_id = data.instalasi_id ? Number(data.instalasi_id) : null;
+    }
+
     const user = await UserModel.updateUser(id, data);
     res.json({
       success: true,
@@ -195,15 +216,13 @@ exports.updateUser = async (req, res) => {
 
 exports.updateProfile = async (req, res) => {
   try {
-    // Ambil ID dari token (req.user), BUKAN dari params. Ini mencegah user update akun orang lain.
     const userId = req.user.id;
     const { username, fullname, password } = req.body;
 
-    // Siapkan data yang boleh diubah (role sengaja TIDAK dimasukkan agar aman)
     const updateData = {};
     if (fullname) updateData.fullname = fullname;
     if (username) updateData.username = username;
-    if (password) updateData.password = password; // Di model sudah ada logic bcrypt
+    if (password) updateData.password = password;
 
     const user = await UserModel.updateUser(userId, updateData);
 
@@ -225,7 +244,6 @@ exports.deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Prevent deleting self (Optional but recommended)
     if (req.user.id == id) {
       return res.status(400).json({
         success: false,

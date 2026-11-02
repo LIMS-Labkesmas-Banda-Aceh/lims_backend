@@ -1,3 +1,4 @@
+// src/models/registrationModel.js
 const prisma = require("../config/prisma");
 const moment = require("moment");
 const MasterModel = require("./masterModel");
@@ -38,7 +39,7 @@ const RegistrationModel = {
       orderBy: { created_at: "desc" },
     });
 
-    const formattedClinical = clinicalRows.map((r) => {
+    return clinicalRows.map((r) => {
       let derivedInstalasiId = null;
       if (r.registration_details && r.registration_details.length > 0) {
         derivedInstalasiId =
@@ -50,64 +51,16 @@ const RegistrationModel = {
         instalasi_id: r.instalasi_id || derivedInstalasiId,
         total_biaya: Number(r.total_biaya || 0),
         tests: r.registration_tests || [],
+
+        // Refleksi kolom WA (mencegah undefined di Log Table)
+        wa_reg_status: r.wa_reg_status || "pending",
+        wa_reg_sent_at: r.wa_reg_sent_at || null,
+        wa_lhu_status: r.wa_lhu_status || "pending",
+        wa_lhu_sent_at: r.wa_lhu_sent_at || null,
+        wa_sent_count: r.wa_sent_count || 0,
+        last_wa_sent_at: r.last_wa_sent_at || null,
       };
     });
-
-    const keslingRows = await prisma.kesling_registrations.findMany({
-      include: {
-        kesling_details: {
-          include: {
-            master_pemeriksaan: {
-              select: {
-                nama_pemeriksaan: true,
-                instalasi_id: true,
-              },
-            },
-          },
-        },
-        kesling_tests: true,
-      },
-      orderBy: { created_at: "desc" },
-    });
-
-    const formattedKesling = keslingRows.map((r) => {
-      let derivedKeslingInstalasiId = null;
-      if (r.kesling_details && r.kesling_details.length > 0) {
-        derivedKeslingInstalasiId =
-          r.kesling_details[0].master_pemeriksaan?.instalasi_id || null;
-      }
-
-      return {
-        id: `kesling_${r.id}`,
-        original_id: r.id,
-        no_reg: r.no_reg,
-        kategori: r.kategori,
-        nama_pasien: r.nama_pelanggan,
-        nama_pelanggan: r.nama_pelanggan,
-        alamat: r.alamat_pelanggan,
-        no_kontak: r.no_telepon,
-        jenis_pemeriksaan:
-          r.pengujian || r.kategori.replace("_", " ").toUpperCase(),
-        no_sampel_lab: r.nomor_sampel,
-        nomor_sampel: r.nomor_sampel,
-        status: r.status,
-        total_biaya: Number(r.total_biaya || 0),
-        created_at: r.created_at,
-        tgl_daftar: r.created_at,
-        asal_sampel: r.asal_sampel,
-        instalasi_id: derivedKeslingInstalasiId,
-        items: r.kesling_tests || [],
-        registration_details: r.kesling_details,
-      };
-    });
-
-    const combinedData = [...formattedClinical, ...formattedKesling];
-
-    combinedData.sort(
-      (a, b) => new Date(b.created_at) - new Date(a.created_at),
-    );
-
-    return combinedData;
   },
 
   async getNextSampleSeq() {
@@ -223,12 +176,15 @@ const RegistrationModel = {
     return rows.length > 0 ? rows[0].no_invoice : null;
   },
 
-  async getLabQueue(userRole, instalasiId) {
+  async getLabQueue(userRoles = [], instalasiId = null) {
+    const rolesList = Array.isArray(userRoles) ? userRoles : [userRoles];
+
     const whereClause = {
       status: { notIn: ["terdaftar", "proses_sampling"] },
     };
 
-    if (["lab"].includes(userRole)) {
+    // Jika user memiliki role 'lab' dan bukan 'admin', filter berdasarkan instalasi miliknya
+    if (rolesList.includes("lab") && !rolesList.includes("admin")) {
       whereClause.registration_details = {
         some: {
           master_pemeriksaan: { instalasi_id: Number(instalasiId) || 0 },
@@ -371,6 +327,11 @@ const RegistrationModel = {
           last_sample_seq: max_seq,
           jenis_spesimen: data.jenis_spesimen || null,
           kondisi_sampel: data.kondisi_sampel || null,
+
+          // Inisialisasi default status WA saat buat registrasi baru
+          wa_reg_status: "pending",
+          wa_lhu_status: "pending",
+          wa_sent_count: 0,
         },
       });
 
@@ -379,14 +340,12 @@ const RegistrationModel = {
           let testParameters = [];
           let headerPemeriksaanName = item.nama_pemeriksaan;
 
-          // 1. Cek langsung ke database apakah ID pemeriksaan ini memiliki parameter anak
           const dbParams = await tx.master_pemeriksaan_parameters.findMany({
             where: { master_pemeriksaan_id: Number(item.id) },
             orderBy: { urutan: "asc" },
           });
 
           if (dbParams && dbParams.length > 0) {
-            // --- DIPROSES SEBAGAI PAKET ---
             testParameters = dbParams.map((p) => ({
               parameter_name: p.parameter_name,
               satuan: p.satuan,
@@ -395,7 +354,6 @@ const RegistrationModel = {
               metode: p.metode,
             }));
           } else {
-            // --- DIPROSES SEBAGAI PEMERIKSAAN SATUAN ---
             const cleanInput = item.nama_pemeriksaan
               .toLowerCase()
               .replace(/[^a-z0-9]/g, "");
@@ -550,14 +508,12 @@ const RegistrationModel = {
               let testParameters = [];
               let headerPemeriksaanName = item.nama_pemeriksaan;
 
-              // 1. Cek langsung ke database apakah ID pemeriksaan ini memiliki parameter anak
               const dbParams = await tx.master_pemeriksaan_parameters.findMany({
                 where: { master_pemeriksaan_id: Number(item.id) },
                 orderBy: { urutan: "asc" },
               });
 
               if (dbParams && dbParams.length > 0) {
-                // --- DIPROSES SEBAGAI PAKET ---
                 testParameters = dbParams.map((p) => ({
                   parameter_name: p.parameter_name,
                   satuan: p.satuan,
@@ -566,7 +522,6 @@ const RegistrationModel = {
                   metode: p.metode,
                 }));
               } else {
-                // --- DIPROSES SEBAGAI PEMERIKSAAN SATUAN ---
                 const cleanInput = item.nama_pemeriksaan
                   .toLowerCase()
                   .replace(/[^a-z0-9]/g, "");
@@ -679,6 +634,13 @@ const RegistrationModel = {
           "last_sample_seq",
           "jenis_spesimen",
           "kondisi_sampel",
+
+          "wa_reg_status",
+          "wa_reg_sent_at",
+          "wa_lhu_status",
+          "wa_lhu_sent_at",
+          "wa_sent_count",
+          "last_wa_sent_at",
         ];
 
         const updatePayload = {};
@@ -793,12 +755,10 @@ const RegistrationModel = {
     if (status === "proses_sampling") {
       updateData.tgl_pengambilan = new Date();
       updateData.waktu_pengambilan = new Date();
-    } else if (status === "diterima_lab") {
     } else if (status === "proses_lab") {
       updateData.waktu_mulai_periksa = new Date();
     } else if (status === "menunggu_verifikasi") {
       updateData.waktu_selesai_periksa = new Date();
-    } else if (status === "selesai_uji") {
     }
 
     return await prisma.registrations.update({

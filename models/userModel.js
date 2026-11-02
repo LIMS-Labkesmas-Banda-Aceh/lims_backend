@@ -1,75 +1,153 @@
-// models/userModel.js
-const prisma = require('../config/prisma');
-const bcrypt = require('bcryptjs');
+const prisma = require("../config/prisma");
+const bcrypt = require("bcryptjs");
+
+// Helper function untuk memformat output roles menjadi Array of Strings (misal: ["input", "lab"])
+const formatUserWithRoles = (user) => {
+  if (!user) return null;
+  const { roles, ...userData } = user;
+  return {
+    ...userData,
+    roles: roles ? roles.map((r) => r.role) : [],
+  };
+};
 
 const UserModel = {
-    async createUser({ username, password, fullname, role = 'input', instalasi_id = null }) {
-        const hash = await bcrypt.hash(password, 10);
-        const user = await prisma.users.create({
-            data: {
-                username,
-                password: hash,
-                fullname,
-                role,
-                instalasi_id: instalasi_id ? Number(instalasi_id) : null
-            }
-        });
-        return { id: user.id, username, fullname, role, instalasi_id };
-    },
+  async createUser({
+    username,
+    password,
+    fullname,
+    roles = ["input"], // Menerima array roles
+    instalasi_id = null,
+  }) {
+    const hash = await bcrypt.hash(password, 10);
 
-    async findByUsername(username) {
-        return await prisma.users.findFirst({
-            where: { username }
-        });
-    },
+    // Pastikan roles berupa Array
+    const roleList = Array.isArray(roles) ? roles : [roles];
 
-    async findById(id) {
-        return await prisma.users.findUnique({
-            where: { id: Number(id) },
-            select: { id: true, username: true, fullname: true, role: true, instalasi_id: true, created_at: true }
-        });
-    },
+    const user = await prisma.users.create({
+      data: {
+        username,
+        password: hash,
+        fullname,
+        instalasi_id: instalasi_id ? Number(instalasi_id) : null,
+        roles: {
+          create: roleList.map((role) => ({ role })),
+        },
+      },
+      include: {
+        roles: true,
+        master_instalasi: true,
+      },
+    });
 
-    async comparePassword(plain, hashed) {
-        return await bcrypt.compare(plain, hashed);
-    },
+    return formatUserWithRoles(user);
+  },
 
-    async getAllUsers() {
-        return await prisma.users.findMany({
-            select: { id: true, username: true, fullname: true, role: true, instalasi_id: true, created_at: true },
-            orderBy: { created_at: 'desc' }
-        });
-    },
+  async findByUsername(username) {
+    const user = await prisma.users.findFirst({
+      where: { username },
+      include: {
+        roles: true,
+        master_instalasi: true,
+      },
+    });
+    return formatUserWithRoles(user);
+  },
 
-    async updateUser(id, data) {
-        const updateData = {};
-        if (data.fullname !== undefined) updateData.fullname = data.fullname;
-        if (data.username !== undefined) updateData.username = data.username;
-        if (data.role !== undefined) updateData.role = data.role;
+  async findByUsernameWithPassword(username) {
+    // Digunakan khusus untuk verifikasi password saat Login
+    const user = await prisma.users.findFirst({
+      where: { username },
+      include: {
+        roles: true,
+        master_instalasi: true,
+      },
+    });
+    if (!user) return null;
+    const roles = user.roles ? user.roles.map((r) => r.role) : [];
+    return { ...user, roles };
+  },
 
-        if (data.password) {
-            updateData.password = await bcrypt.hash(data.password, 10);
-        }
+  async findById(id) {
+    const user = await prisma.users.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        username: true,
+        fullname: true,
+        instalasi_id: true,
+        master_instalasi: true,
+        created_at: true,
+        roles: {
+          select: { role: true },
+        },
+      },
+    });
+    return formatUserWithRoles(user);
+  },
 
-        if (data.instalasi_id !== undefined) {
-            updateData.instalasi_id = data.instalasi_id ? Number(data.instalasi_id) : null;
-        }
+  async comparePassword(plain, hashed) {
+    return await bcrypt.compare(plain, hashed);
+  },
 
-        if (Object.keys(updateData).length === 0) return this.findById(id);
+  async getAllUsers() {
+    const users = await prisma.users.findMany({
+      select: {
+        id: true,
+        username: true,
+        fullname: true,
+        instalasi_id: true,
+        master_instalasi: true,
+        created_at: true,
+        roles: {
+          select: { role: true },
+        },
+      },
+      orderBy: { created_at: "desc" },
+    });
 
-        await prisma.users.update({
-            where: { id: Number(id) },
-            data: updateData
-        });
+    return users.map(formatUserWithRoles);
+  },
 
-        return this.findById(id);
-    },
+  async updateUser(id, data) {
+    const updateData = {};
+    if (data.fullname !== undefined) updateData.fullname = data.fullname;
+    if (data.username !== undefined) updateData.username = data.username;
 
-    async deleteUser(id) {
-        return await prisma.users.delete({
-            where: { id: Number(id) }
-        });
+    if (data.password) {
+      updateData.password = await bcrypt.hash(data.password, 10);
     }
+
+    if (data.instalasi_id !== undefined) {
+      updateData.instalasi_id = data.instalasi_id
+        ? Number(data.instalasi_id)
+        : null;
+    }
+
+    // Tangani update roles jika dikirimkan
+    if (data.roles !== undefined) {
+      const roleList = Array.isArray(data.roles) ? data.roles : [data.roles];
+
+      // Reset role lama lalu masukkan role baru secara tertata
+      updateData.roles = {
+        deleteMany: {}, // Hapus semua relasi role saat ini di tabel pivot user_roles
+        create: roleList.map((role) => ({ role })),
+      };
+    }
+
+    await prisma.users.update({
+      where: { id: Number(id) },
+      data: updateData,
+    });
+
+    return this.findById(id);
+  },
+
+  async deleteUser(id) {
+    return await prisma.users.delete({
+      where: { id: Number(id) },
+    });
+  },
 };
 
 module.exports = UserModel;

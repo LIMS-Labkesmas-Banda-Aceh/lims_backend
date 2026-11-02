@@ -57,11 +57,12 @@ export const getTestsForRegistration = async (req, res) => {
   try {
     const { registrationId } = req.params;
     const user = req.user;
+    const userRoles = user?.roles || [];
 
-    if (
-      user &&
-      !["lab", "admin", "validator", "manajemen"].includes(user.role)
-    ) {
+    const allowedRoles = ["lab", "admin", "validator", "manajemen"];
+    const hasAccess = userRoles.some((r) => allowedRoles.includes(r));
+
+    if (user && !hasAccess) {
       return res.status(403).json({
         success: false,
         message: "Unauthorized access to test results",
@@ -220,6 +221,7 @@ export const updateTestResult = async (req, res) => {
     const { testId } = req.params;
     const { nilai } = req.body;
     const user = req.user;
+    const userRoles = user?.roles || [];
 
     const currentTest = await TestModel.findById(testId);
     if (!currentTest) {
@@ -228,7 +230,12 @@ export const updateTestResult = async (req, res) => {
         .json({ success: false, message: "Data tes tidak ditemukan" });
     }
 
-    if (user.role === "lab" && user.instalasi_id) {
+    // Jika user bertindak sebagai LAB (dan bukan admin), batasi instalasinya
+    if (
+      userRoles.includes("lab") &&
+      !userRoles.includes("admin") &&
+      user.instalasi_id
+    ) {
       const master = await prisma.master_pemeriksaan.findFirst({
         where: { nama_pemeriksaan: currentTest.pemeriksaan_name },
       });
@@ -246,7 +253,7 @@ export const updateTestResult = async (req, res) => {
       }
     }
 
-    // 1. Ambil nilai rujukan valid (Fallback Bertingkat)
+    // Ambil nilai rujukan valid (Fallback Bertingkat)
     let refConfig = getValidReference(currentTest);
     if (refConfig === "-") {
       const masterData = await prisma.master_pemeriksaan.findFirst({
@@ -257,26 +264,26 @@ export const updateTestResult = async (req, res) => {
       }
     }
 
-    // 2. Ambil data jenis kelamin pasien
+    // Ambil data jenis kelamin pasien
     const registration = await RegistrationModel.findById(
       currentTest.registration_id,
     );
     const genderPasien = registration?.jenis_kelamin || "L";
 
-    // 3. Format input nilai (konversi koma ke titik)
+    // Format input nilai (konversi koma ke titik)
     const formattedNilai =
       nilai !== null && nilai !== undefined
         ? String(nilai).replace(/,/g, ".")
         : "";
 
-    // 4. Analisis status flag berdasar gender pasien (low / high / abnormal / normal)
+    // Analisis status flag berdasar gender pasien (low / high / abnormal / normal)
     const flagStatus = smartAnalyzeResult(
       formattedNilai,
       refConfig,
       genderPasien,
     );
 
-    // 5. Update item tes ini di database
+    // Update item tes ini di database
     await TestModel.updateTest(testId, {
       nilai: formattedNilai,
       status: "completed",
@@ -289,7 +296,7 @@ export const updateTestResult = async (req, res) => {
       await RegistrationModel.setPemeriksa(regId, user.fullname);
     }
 
-    // 6. Cek seluruh tes untuk registrasi ini
+    // Cek seluruh tes untuk registrasi ini
     const allTests = await TestModel.getTestsByRegistrationId(regId);
 
     const isAllFinished = allTests.every((t) => {
@@ -301,7 +308,7 @@ export const updateTestResult = async (req, res) => {
       return hasValue || isCompleted;
     });
 
-    // 7. Update status registrasi utama di database
+    // Update status registrasi utama di database
     if (isAllFinished) {
       await RegistrationModel.setStatus(regId, "menunggu_verifikasi");
     } else {

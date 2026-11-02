@@ -1,3 +1,5 @@
+// src/services/wahaService.js
+
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -8,6 +10,10 @@ const WAHA_SESSION = process.env.WAHA_SESSION || "session_BLKM_BandaAceh";
 function formatToWahaJid(phone) {
   if (!phone) return null;
   let cleaned = phone.toString().replace(/\D/g, "");
+
+  // Validasi batas panjang nomor (mencegah typo nomor terlalu pendek)
+  if (cleaned.length < 10 || cleaned.length > 15) return null;
+
   if (cleaned.startsWith("0")) {
     cleaned = "62" + cleaned.slice(1);
   } else if (cleaned.startsWith("8")) {
@@ -30,7 +36,13 @@ function cleanText(val) {
 async function sendRegistrationNotification(data) {
   try {
     const chatId = formatToWahaJid(data.no_kontak || data.no_telepon);
-    if (!chatId) return null;
+    if (!chatId) {
+      console.warn(
+        "⚠️ WAHA Skip: Nomor HP tidak valid atau kosong:",
+        data.no_kontak,
+      );
+      return null;
+    }
 
     const nama = cleanText(data.nama_pasien || data.nama_pelanggan || "Pasien");
     const noReg = cleanText(data.no_reg);
@@ -66,9 +78,16 @@ async function sendRegistrationNotification(data) {
       }),
     });
 
-    return await res.json();
+    const responseData = await res.json();
+    if (!res.ok) {
+      console.error("❌ Gagal WA Registrasi dari WAHA API:", responseData);
+      return null;
+    }
+    console.log("✅ WA Registrasi berhasil terkirim via WAHA:", responseData);
+    return responseData;
   } catch (error) {
-    console.error("Error WAHA Registrasi:", error.message);
+    console.error("💥 Error WAHA Registrasi Exception:", error.message);
+    return null;
   }
 }
 
@@ -168,6 +187,7 @@ async function sendLhuPdfNotification(data, pdfPublicUrl, filename) {
     return responseData;
   } catch (error) {
     console.error("Error Fetch WAHA File:", error.message);
+    return null;
   }
 }
 

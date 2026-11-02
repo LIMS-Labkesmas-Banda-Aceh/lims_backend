@@ -20,12 +20,14 @@ if (!fs.existsSync(PUBLIC_RESULTS_DIR)) {
   fs.mkdirSync(PUBLIC_RESULTS_DIR, { recursive: true });
 }
 
+// 1. GET ALL
 exports.getAllRegistrations = async (req, res) => {
   try {
     const { search } = req.query;
     const user = req.user;
+    const userRoles = user.roles || [];
 
-    if (user.role === "lab") {
+    if (userRoles.includes("lab") && !userRoles.includes("admin")) {
       return res.json({
         success: true,
         data: [],
@@ -48,78 +50,55 @@ exports.getAllRegistrations = async (req, res) => {
     });
   } catch (err) {
     console.error("Error getting registrations:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 2. FILTER BY PARAMETER
 exports.getRegistrationsByParameter = async (req, res) => {
   try {
     const { parameterName } = req.query;
-
     if (!parameterName) {
       return res.status(400).json({
         success: false,
         message: "Nama parameter wajib disertakan pada query.",
       });
     }
-
     const results = await TestModel.getRegistrationsByParameter(parameterName);
-
-    res.json({
-      success: true,
-      count: results.length,
-      data: results,
-    });
+    res.json({ success: true, count: results.length, data: results });
   } catch (err) {
     console.error("Error filtering by parameter:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 3. GET BY ID
 exports.getRegistrationById = async (req, res) => {
   try {
     const { id } = req.params;
     const registration = await RegistrationModel.findById(id);
-
     if (!registration) {
-      return res.status(404).json({
-        success: false,
-        message: "Registration not found",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Registration not found" });
     }
-
-    res.json({
-      success: true,
-      data: registration,
-    });
+    res.json({ success: true, data: registration });
   } catch (err) {
     console.error("Error getting registration:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 4. CHECK NIK
 exports.checkPatientByNik = async (req, res) => {
   try {
     const { nik } = req.params;
-
     if (!nik || nik.length < 16) {
-      return res.status(400).json({
-        success: false,
-        message: "NIK tidak valid",
-      });
+      return res
+        .status(400)
+        .json({ success: false, message: "NIK tidak valid" });
     }
-
     const patient = await RegistrationModel.findLastPatientByNik(nik);
-
     if (patient) {
       return res.json({
         success: true,
@@ -136,13 +115,13 @@ exports.checkPatientByNik = async (req, res) => {
     }
   } catch (err) {
     console.error("Error checking NIK:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error saat pengecekan NIK",
-    });
+    res
+      .status(500)
+      .json({ success: false, message: "Server error saat pengecekan NIK" });
   }
 };
 
+// 5. CHECK SAMPLE NO
 exports.checkSampleNo = async (req, res) => {
   try {
     const { no_sampel } = req.params;
@@ -168,6 +147,7 @@ exports.checkSampleNo = async (req, res) => {
   }
 };
 
+// 6. FINANCE DASHBOARD
 exports.getFinanceDashboard = async (req, res) => {
   try {
     const { period, startDate, endDate } = req.query;
@@ -176,17 +156,14 @@ exports.getFinanceDashboard = async (req, res) => {
       startDate,
       endDate,
     );
-
-    res.json({
-      success: true,
-      data: data,
-    });
+    res.json({ success: true, data: data });
   } catch (err) {
     console.error("Error getting finance stats:", err);
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 7. CREATE REGISTRATION
 exports.createRegistration = async (req, res) => {
   try {
     const data = req.body;
@@ -211,30 +188,61 @@ exports.createRegistration = async (req, res) => {
       data.tgl_pengambilan = new Date(`${data.tgl_pengambilan}T12:00:00+07:00`);
     }
 
+    // 1. Simpan Pendaftaran Utama ke DB
     const result = await RegistrationModel.create(data);
 
-    const dataToSend = { ...data, ...result };
+    // 🔥 AMBIL DATA LENGKAP YANG BARU DISIMPAN DARI DATABASE
+    const fullRegistrationData = await RegistrationModel.findById(result.id);
 
-    if (dataToSend.no_kontak) {
-      sendRegistrationNotification(dataToSend).catch((waErr) => {
+    let waStatus = "pending";
+    let waSentAt = null;
+
+    // 2. Kirim WA menggunakan data lengkap dari DB
+    if (fullRegistrationData && fullRegistrationData.no_kontak) {
+      try {
+        const wahaRes =
+          await sendRegistrationNotification(fullRegistrationData);
+        if (wahaRes) {
+          waStatus = "success";
+          waSentAt = new Date();
+        } else {
+          waStatus = "failed";
+          waSentAt = new Date();
+        }
+      } catch (waErr) {
         console.error("Gagal mengirim WA Registrasi:", waErr);
+        waStatus = "failed";
+        waSentAt = new Date();
+      }
+
+      // 3. Update status WA di database
+      await prisma.registrations.update({
+        where: { id: Number(result.id) },
+        data: {
+          wa_reg_status: waStatus,
+          wa_reg_sent_at: waSentAt,
+        },
       });
     }
 
     res.status(201).json({
       success: true,
       message: "Data berhasil disimpan",
-      data: result,
+      data: {
+        ...fullRegistrationData,
+        wa_reg_status: waStatus,
+        wa_reg_sent_at: waSentAt,
+      },
     });
   } catch (err) {
     console.error("Error creating registration:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error: " + err.message,
-    });
+    res
+      .status(500)
+      .json({ success: false, message: "Server error: " + err.message });
   }
 };
 
+// 8. LAST INVOICE
 exports.getLastInvoice = async (req, res) => {
   try {
     const lastInvoice = await RegistrationModel.getLastInvoice();
@@ -245,19 +253,17 @@ exports.getLastInvoice = async (req, res) => {
   }
 };
 
+// 9. SAMPLING & LAB QUEUE
 exports.startSampling = async (req, res) => {
   try {
     const { id } = req.params;
     const registration = await RegistrationModel.findById(id);
-
     if (!registration) {
       return res
         .status(404)
         .json({ success: false, message: "Data tidak ditemukan" });
     }
-
     await RegistrationModel.setStatus(id, "proses_sampling");
-
     res.json({
       success: true,
       message: "Status: Sedang dalam pengambilan sampel",
@@ -272,13 +278,11 @@ exports.sendToLab = async (req, res) => {
   try {
     const { id } = req.params;
     const registration = await RegistrationModel.findById(id);
-
     if (!registration) {
       return res
         .status(404)
         .json({ success: false, message: "Data tidak ditemukan" });
     }
-
     if (
       registration.status === "terdaftar" &&
       registration.asal_sampel === "Rujukan"
@@ -295,7 +299,6 @@ exports.sendToLab = async (req, res) => {
     } else {
       await RegistrationModel.setStatus(id, "diterima_lab");
     }
-
     res.json({
       success: true,
       message: "Sampel berhasil diteruskan ke Laboratorium",
@@ -309,54 +312,44 @@ exports.sendToLab = async (req, res) => {
 exports.receiveSample = async (req, res) => {
   try {
     const { id } = req.params;
-
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
-      return res.status(404).json({
-        success: false,
-        message: "Registration not found",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Registration not found" });
     }
-
     await RegistrationModel.setStatus(id, "diterima_lab");
-
-    res.json({
-      success: true,
-      message: "Sampel diterima di lab",
-    });
+    res.json({ success: true, message: "Sampel diterima di lab" });
   } catch (err) {
     console.error("Error receiving sample:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 10. UPDATE REGISTRATION
 exports.updateRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     let data = req.body;
     const user = req.user;
+    const userRoles = user.roles || [];
 
     const existingData = await RegistrationModel.findById(id);
-
     if (!existingData) {
-      return res.status(404).json({
-        success: false,
-        message: "Data registrasi tidak ditemukan",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Data registrasi tidak ditemukan" });
     }
 
     if (existingData.status !== "terdaftar") {
-      if (user.role === "input") {
+      // Jika user punya role 'input' dan tidak punya role 'admin'
+      if (userRoles.includes("input") && !userRoles.includes("admin")) {
         return res.status(403).json({
           success: false,
           message:
             "Akses ditolak. Data sudah diproses/masuk antrian, tidak dapat diedit oleh petugas pendaftaran.",
         });
       }
-
       if (data.items || data.pemeriksaan_ids) {
         delete data.items;
         delete data.pemeriksaan_ids;
@@ -377,7 +370,6 @@ exports.updateRegistration = async (req, res) => {
     }
 
     const registration = await RegistrationModel.update(id, data);
-
     res.json({
       success: true,
       message:
@@ -388,50 +380,44 @@ exports.updateRegistration = async (req, res) => {
     });
   } catch (err) {
     console.error("Error updating registration:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 11. DELETE REGISTRATION
 exports.deleteRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const user = req.user;
+    const userRoles = user.roles || [];
 
     const registration = await RegistrationModel.findById(id);
-
     if (!registration) {
-      return res.status(404).json({
-        success: false,
-        message: "Data registrasi tidak ditemukan",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Data registrasi tidak ditemukan" });
     }
 
-    if (user.role === "input" && registration.status !== "terdaftar") {
+    if (
+      userRoles.includes("input") &&
+      !userRoles.includes("admin") &&
+      registration.status !== "terdaftar"
+    ) {
       return res.status(403).json({
         success: false,
         message:
           "Akses ditolak. Petugas input hanya boleh menghapus data yang belum diproses (Status: Terdaftar).",
       });
     }
-
     await RegistrationModel.delete(id);
-
-    res.json({
-      success: true,
-      message: "Registration deleted successfully",
-    });
+    res.json({ success: true, message: "Registration deleted successfully" });
   } catch (err) {
     console.error("Error deleting registration:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
+// 12. HELPER UTILS
 exports.getNextSampleSeq = async (req, res) => {
   try {
     const result = await RegistrationModel.getNextSampleSeq();
@@ -449,8 +435,10 @@ exports.getNextSampleSeq = async (req, res) => {
 exports.getLabQueue = async (req, res) => {
   try {
     const user = req.user;
+    const primaryRole =
+      user.roles && user.roles.length > 0 ? user.roles[0] : "lab";
     const rows = await RegistrationModel.getLabQueue(
-      user.role,
+      primaryRole,
       user.instalasi_id,
     );
     res.json({ success: true, data: rows });
@@ -463,23 +451,18 @@ exports.getLabQueue = async (req, res) => {
 exports.publishResults = async (req, res) => {
   try {
     const { id } = req.params;
-
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
-      return res.status(404).json({
-        success: false,
-        message: "Registration not found",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Registration not found" });
     }
-
     const tests = await TestModel.getTestsByRegistrationId(id);
     if (tests.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "No test results available",
-      });
+      return res
+        .status(400)
+        .json({ success: false, message: "No test results available" });
     }
-
     const allTestsCompleted = tests.every((t) => t.status === "completed");
     if (!allTestsCompleted) {
       return res.status(400).json({
@@ -487,7 +470,6 @@ exports.publishResults = async (req, res) => {
         message: "Some test results are not completed yet",
       });
     }
-
     const validationStats = await TestModel.areAllTestsValidated(id);
     if (validationStats.rejected > 0) {
       return res.status(400).json({
@@ -495,46 +477,25 @@ exports.publishResults = async (req, res) => {
         message: "Some test results are rejected. Please fix them first.",
       });
     }
-
     if (validationStats.approved < validationStats.total) {
-      return res.status(400).json({
-        success: false,
-        message: "Not all tests have been validated",
-      });
+      return res
+        .status(400)
+        .json({ success: false, message: "Not all tests have been validated" });
     }
 
     const filename = `result_${registration.no_sampel_lab}_${Date.now()}.pdf`;
+    const baseUrl = process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id";
+    const link = `${baseUrl}/public/results/${filename}`;
+    await RegistrationModel.setLinkResult(id, link);
 
-    stream.on("finish", async () => {
-      const baseUrl =
-        process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id";
-      const link = `${baseUrl}/public/results/${filename}`;
-
-      await RegistrationModel.setLinkResult(id, link);
-
-      res.json({
-        success: true,
-        message: "PDF hasil berhasil digenerate",
-        data: {
-          link: link,
-          filename: filename,
-        },
-      });
-    });
-
-    stream.on("error", (err) => {
-      console.error("PDF generation error:", err);
-      res.status(500).json({
-        success: false,
-        message: "PDF generation failed",
-      });
+    res.json({
+      success: true,
+      message: "PDF hasil berhasil digenerate",
+      data: { link: link, filename: filename },
     });
   } catch (err) {
     console.error("Error publishing results:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -542,10 +503,7 @@ exports.startProcessing = async (req, res) => {
   try {
     const { id } = req.params;
     await RegistrationModel.setStatus(id, "proses_lab");
-    res.json({
-      success: true,
-      message: "Sampel mulai diproses oleh lab",
-    });
+    res.json({ success: true, message: "Sampel mulai diproses oleh lab" });
   } catch (err) {
     console.error("Error starting processing:", err);
     res.status(500).json({ success: false, message: "Gagal memproses sampel" });
@@ -591,10 +549,12 @@ exports.getRegistrationStats = async (req, res) => {
   }
 };
 
+// VERIFY REGISTRATION
 exports.verifyRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const user = req.user;
+    const userRoles = user.roles || [];
 
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
@@ -603,7 +563,10 @@ exports.verifyRegistration = async (req, res) => {
         .json({ success: false, message: "Data tidak ditemukan" });
     }
 
-    if (!["lab", "admin"].includes(user.role)) {
+    const hasVerifyPermission = userRoles.some((r) =>
+      ["lab", "admin"].includes(r),
+    );
+    if (!hasVerifyPermission) {
       return res.status(403).json({
         success: false,
         message: "Akses ditolak untuk melakukan verifikasi",
@@ -623,13 +586,12 @@ exports.verifyRegistration = async (req, res) => {
   }
 };
 
-// =================================================================
-// NOTIFIKASI LHU SELESAI (ACC FINAL VALIDATOR)
-// =================================================================
+// FINALIZE REGISTRATION
 exports.finalizeRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const user = req.user;
+    const userRoles = user.roles || [];
 
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
@@ -638,13 +600,17 @@ exports.finalizeRegistration = async (req, res) => {
         .json({ success: false, message: "Data tidak ditemukan" });
     }
 
-    if (registration.status !== "selesai_uji" && user.role !== "admin") {
+    if (registration.status !== "selesai_uji" && !userRoles.includes("admin")) {
       return res.status(400).json({
         success: false,
         message: "Data belum diverifikasi oleh Analis / Verifikator.",
       });
     }
-    if (!["validator", "admin"].includes(user.role)) {
+
+    const hasFinalizePermission = userRoles.some((r) =>
+      ["validator", "admin"].includes(r),
+    );
+    if (!hasFinalizePermission) {
       return res.status(403).json({
         success: false,
         message: "Hanya validator atau admin yang dapat melakukan ACC final",
@@ -654,23 +620,15 @@ exports.finalizeRegistration = async (req, res) => {
     const validatorName = user.fullname;
     await RegistrationModel.setStatusAndValidator(id, "selesai", validatorName);
 
-    // Ambil data terbaru dari DB
     const updatedRegistration = await RegistrationModel.findById(id);
-
-    // Ambil hasil tes parameter pasien untuk dirender ke PDF
     const tests = await TestModel.getTestsByRegistrationId(id);
 
     if (updatedRegistration && updatedRegistration.no_kontak) {
-      //  PDF LHU asli menggunakan Puppeteer (Template Patklin)
       const pdfPublicUrl = await generatePatklinPdf(
         { ...updatedRegistration, validator: validatorName },
         tests,
       );
-
-      // Simpan link PDF fisik asli tersebut ke database LIMS
       await RegistrationModel.setLinkResult(id, pdfPublicUrl);
-
-      const pdfFileName = `LHU_${updatedRegistration.no_reg || "LAB"}.pdf`;
     }
 
     res.json({
@@ -723,10 +681,7 @@ exports.getAllTimeStats = async (req, res) => {
     });
   } catch (err) {
     console.error("Error getting all time stats:", err);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -748,9 +703,7 @@ exports.checkPatientByRm = async (req, res) => {
         .status(400)
         .json({ success: false, message: "RM tidak valid" });
     }
-
     const patient = await RegistrationModel.findLastPatientByRm(rm);
-
     if (patient) {
       return res.json({
         success: true,
@@ -777,13 +730,8 @@ exports.updateSpesimen = async (req, res) => {
   try {
     const { id } = req.params;
     const { jenis_spesimen, kondisi_sampel } = req.body;
-
     await RegistrationModel.update(id, { jenis_spesimen, kondisi_sampel });
-
-    res.json({
-      success: true,
-      message: "Jenis spesimen berhasil disimpan",
-    });
+    res.json({ success: true, message: "Jenis spesimen berhasil disimpan" });
   } catch (err) {
     console.error("Error updating spesimen:", err);
     res.status(500).json({
@@ -796,13 +744,11 @@ exports.updateSpesimen = async (req, res) => {
 exports.uploadCustomLHU = async (req, res) => {
   try {
     const { id } = req.params;
-
     if (!req.file) {
       return res
         .status(400)
         .json({ success: false, message: "File dokumen LHU tidak ditemukan" });
     }
-
     const existingData = await RegistrationModel.findById(id);
     if (
       existingData &&
@@ -818,13 +764,11 @@ exports.uploadCustomLHU = async (req, res) => {
 
     const baseUrl = process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id";
     const link = `${baseUrl}/public/results/${req.file.filename}`;
-
     await RegistrationModel.setLinkResult(id, link);
 
     res.json({
       success: true,
-      message:
-        "Dokumen LHU Custom berhasil diunggah & dikirim ke WhatsApp pasien",
+      message: "Dokumen LHU Custom berhasil diunggah.",
       data: { link_hasil: link },
     });
   } catch (err) {
@@ -840,24 +784,19 @@ exports.deleteCustomLHU = async (req, res) => {
   try {
     const { id } = req.params;
     const existingData = await RegistrationModel.findById(id);
-
     if (!existingData || !existingData.link_hasil) {
       return res
         .status(404)
         .json({ success: false, message: "Dokumen LHU tidak ditemukan" });
     }
-
     if (existingData.link_hasil.includes("custom_lhu_")) {
       const filename = existingData.link_hasil.split("/").pop();
       const filePath = path.join(PUBLIC_RESULTS_DIR, filename);
-
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
       }
     }
-
     await RegistrationModel.setLinkResult(id, null);
-
     res.json({
       success: true,
       message:
@@ -875,46 +814,40 @@ exports.deleteCustomLHU = async (req, res) => {
 exports.sendWahaPdfManual = async (req, res) => {
   try {
     const { id } = req.params;
-
-    // Ambil data registrasi pasien
     const registration = await RegistrationModel.findById(id);
-
     if (!registration) {
-      return res.status(404).json({
-        success: false,
-        message: "Data registrasi tidak ditemukan",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Data registrasi tidak ditemukan" });
     }
 
     if (!registration.no_kontak) {
+      await prisma.registrations.update({
+        where: { id: parseInt(id) },
+        data: {
+          wa_lhu_status: "failed",
+          wa_lhu_sent_at: new Date(),
+        },
+      });
       return res.status(400).json({
         success: false,
         message: "Nomor WhatsApp/kontak pasien tidak tersedia",
       });
     }
 
-    // Tentukan nama file & URL PDF
     let filename = "";
     let pdfPublicUrl = "";
-
-    // Jika ada file custom upload, prioritaskan file custom tersebut
     if (
       registration.link_hasil &&
       registration.link_hasil.includes("custom_lhu_")
     ) {
       filename = registration.link_hasil.split("/").pop();
       pdfPublicUrl = registration.link_hasil;
-      console.log(`ℹ[WAHA Manual] Mengirimkan File CUSTOM UPLOAD: ${filename}`);
     } else {
-      // Jika belum ada custom upload, gunakan PDF standar hasil generate Puppeteer
       filename = `LHU_${registration.no_reg || "LAB"}.pdf`;
       pdfPublicUrl = `${process.env.BASE_URL || "https://lims.labkesmas-aceh.go.id"}/public/results/${filename}`;
-      console.log(
-        `ℹ[WAHA Manual] Mengirimkan File GENERATE STANDAR: ${filename}`,
-      );
     }
 
-    // Eksekusi pengiriman via WAHA
     const wahaResult = await sendLhuPdfNotification(
       registration,
       pdfPublicUrl,
@@ -922,9 +855,18 @@ exports.sendWahaPdfManual = async (req, res) => {
     );
 
     if (!wahaResult) {
+      await prisma.registrations.update({
+        where: { id: parseInt(id) },
+        data: {
+          wa_lhu_status: "failed",
+          wa_lhu_sent_at: new Date(),
+        },
+      });
+
       return res.status(500).json({
         success: false,
-        message: "Gagal mengirim pesan WhatsApp. Cek koneksi server WAHA.",
+        message:
+          "Gagal mengirim pesan WhatsApp. Cek nomor HP pasien atau koneksi WAHA.",
       });
     }
 
@@ -932,6 +874,8 @@ exports.sendWahaPdfManual = async (req, res) => {
     await prisma.registrations.update({
       where: { id: parseInt(id) },
       data: {
+        wa_lhu_status: "success",
+        wa_lhu_sent_at: new Date(),
         wa_sent_count: currentCount + 1,
         last_wa_sent_at: new Date(),
       },
@@ -944,6 +888,18 @@ exports.sendWahaPdfManual = async (req, res) => {
     });
   } catch (err) {
     console.error("Error Send WA Manual:", err);
+    try {
+      await prisma.registrations.update({
+        where: { id: parseInt(req.params.id) },
+        data: {
+          wa_lhu_status: "failed",
+          wa_lhu_sent_at: new Date(),
+        },
+      });
+    } catch (dbErr) {
+      console.error("Gagal update status wa_lhu_status failed:", dbErr);
+    }
+
     return res.status(500).json({
       success: false,
       message: "Server error saat mengirim WhatsApp",

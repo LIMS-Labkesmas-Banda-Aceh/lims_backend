@@ -14,13 +14,15 @@ class LogModel {
   }
 
   static async getLoginLogs() {
-    return await prisma.login_logs.findMany({
+    const logs = await prisma.login_logs.findMany({
       include: {
         users: {
           select: {
             fullname: true,
             username: true,
-            role: true,
+            roles: {
+              select: { role: true },
+            },
             master_instalasi: {
               select: { nama_instalasi: true },
             },
@@ -30,23 +32,38 @@ class LogModel {
       orderBy: { created_at: "desc" },
       take: 100,
     });
+
+    return logs.map((log) => ({
+      ...log,
+      users: log.users
+        ? {
+            ...log.users,
+            roles: log.users.roles ? log.users.roles.map((r) => r.role) : [],
+          }
+        : null,
+    }));
   }
 
-  // Ambil lengkap dengan tanggal & jam di tiap tahap
   static async getAccLogs() {
     return await prisma.registrations.findMany({
       select: {
         id: true,
         no_sampel_lab: true,
         nama_pasien: true,
-        created_at: true, // Waktu Registrasi Sampel
-        petugas_input: true, // Petugas Input
-        pemeriksa: true, // Petugas Sampling
-        waktu_pengambilan: true, // Waktu Pengambilan Sampel
-        verifikator: true, // Petugas Verifikator
-        verified_at: true, // Waktu Verifikasi
-        validator: true, // Dokter / Validator
-        validated_at: true, // Waktu Validasi
+        created_at: true,
+        petugas_input: true,
+        pemeriksa: true,
+        waktu_pengambilan: true,
+        verifikator: true,
+        verified_at: true,
+        validator: true,
+        validated_at: true,
+        wa_reg_status: true,
+        wa_reg_sent_at: true,
+        wa_lhu_status: true,
+        wa_lhu_sent_at: true,
+        wa_sent_count: true,
+        last_wa_sent_at: true,
       },
       orderBy: { created_at: "desc" },
       take: 100,

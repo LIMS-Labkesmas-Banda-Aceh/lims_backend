@@ -13,10 +13,12 @@ const testRoutes = require("./routes/testRoutes");
 const masterRoutes = require("./routes/masterRoutes");
 const publicRoutes = require("./routes/publicRoutes");
 const settingRoutes = require("./routes/settingRoutes");
-const keslingRoutes = require("./routes/keslingRoutes");
 const logRoutes = require("./routes/logRoutes");
 
-const { startAutomatedBackup, triggerManualBackup } = require("./utils/backupDatabase");
+const {
+  startAutomatedBackup,
+  triggerManualBackup,
+} = require("./utils/backupDatabase");
 const { startAutomatedPdfCleanup } = require("./utils/cleanupPdf");
 
 const app = express();
@@ -42,7 +44,7 @@ app.use(
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
-  })
+  }),
 );
 
 app.use(bodyParser.json({ limit: "10mb" }));
@@ -66,7 +68,7 @@ app.use("/results", express.static(resultsDir));
 // Logging middleware
 app.use((req, res, next) => {
   console.log(
-    `${new Date().toISOString()} - ${req.method} ${req.url} - IP: ${req.ip}`
+    `${new Date().toISOString()} - ${req.method} ${req.url} - IP: ${req.ip}`,
   );
   next();
 });
@@ -75,7 +77,6 @@ app.use((req, res, next) => {
 app.use("/api/users", userRoutes);
 app.use("/api/registrations", registrationRoutes);
 app.use("/api/master", masterRoutes);
-app.use("/api/kesling", keslingRoutes);
 app.use("/api", testRoutes);
 app.use("/api/public", publicRoutes);
 app.use("/api/settings", settingRoutes);
@@ -143,7 +144,7 @@ app.get(
       message:
         "Proses backup manual sedang dijalankan di background. Silakan cek terminal/console untuk melihat statusnya.",
     });
-  }
+  },
 );
 
 // Handle 404
@@ -202,7 +203,7 @@ app.listen(PORT, () => {
   console.log(`✅ Server running on port ${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || "development"}`);
   console.log(
-    `🔗 Frontend URL: ${process.env.FRONTEND_URL || "http://localhost:5173"}`
+    `🔗 Frontend URL: ${process.env.FRONTEND_URL || "http://localhost:5173"}`,
   );
   console.log(`📁 Public directory: ${publicDir}`);
   console.log(`📁 Results directory: ${resultsDir}`);
