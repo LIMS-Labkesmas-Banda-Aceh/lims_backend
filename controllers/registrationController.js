@@ -406,11 +406,12 @@ exports.updateRegistration = async (req, res) => {
 };
 
 // DELETE REGISTRATION
+// DELETE REGISTRATION
 exports.deleteRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const user = req.user;
-    const userRoles = user.roles || [];
+    const userRoles = user.roles || (user.role ? [user.role] : []);
 
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
@@ -419,6 +420,21 @@ exports.deleteRegistration = async (req, res) => {
         .json({ success: false, message: "Data registrasi tidak ditemukan" });
     }
 
+    // Cek status pembayaran
+    const isPaid =
+      registration.status_pembayaran === "sudah_bayar" ||
+      registration.status_pembayaran === "gratis" ||
+      registration.status_pembayaran === "lunas";
+
+    if (isPaid && !userRoles.includes("admin")) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Akses ditolak. Transaksi yang sudah dikonfirmasi pembayaran/lunas hanya dapat dihapus oleh Admin.",
+      });
+    }
+
+    // Petugas input biasa hanya boleh hapus jika status masih 'terdaftar'
     if (
       userRoles.includes("input") &&
       !userRoles.includes("admin") &&
@@ -430,6 +446,7 @@ exports.deleteRegistration = async (req, res) => {
           "Akses ditolak. Petugas input hanya boleh menghapus data yang belum diproses (Status: Terdaftar).",
       });
     }
+
     await RegistrationModel.delete(id);
     res.json({ success: true, message: "Registration deleted successfully" });
   } catch (err) {
@@ -453,7 +470,7 @@ exports.getNextSampleSeq = async (req, res) => {
   }
 };
 
-// 15. CONFIRM PAYMENT (KASIR)
+// CONFIRM PAYMENT (KASIR)
 exports.confirmPayment = async (req, res) => {
   try {
     const { id } = req.params;
