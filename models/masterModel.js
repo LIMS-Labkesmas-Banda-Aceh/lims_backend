@@ -1,4 +1,3 @@
-// models/masterModel.js
 const prisma = require("../config/prisma");
 
 const MasterModel = {

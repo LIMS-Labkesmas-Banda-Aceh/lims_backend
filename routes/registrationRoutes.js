@@ -1,5 +1,3 @@
-// routes/registrationRoutes.js
-
 const express = require("express");
 const router = express.Router();
 const controller = require("../controllers/registrationController");
@@ -7,7 +5,7 @@ const { authenticate, authorize } = require("../middleware/authMiddleware");
 const upload = require("../middleware/uploadMiddleware");
 
 // -----------------------------------------------------------------
-// 1. PUBLIC / UTILITY / SEARCH ROUTES (SEBELUM /:id)
+// PUBLIC / UTILITY / SEARCH ROUTES (SEBELUM /:id)
 // -----------------------------------------------------------------
 router.get(
   "/filter-by-parameter",
@@ -18,7 +16,7 @@ router.get(
 router.get(
   "/lab-queue",
   authenticate,
-  authorize(["lab", "admin"]),
+  authorize(["lab", "admin", "kepala_labkesmas"]),
   controller.getLabQueue,
 );
 
@@ -33,6 +31,7 @@ router.get(
     "lab",
     "validator",
     "manajemen",
+    "kepala_labkesmas",
   ]),
   controller.getRegistrationStats,
 );
@@ -48,6 +47,7 @@ router.get(
     "lab",
     "validator",
     "manajemen",
+    "kepala_labkesmas",
   ]),
   controller.getAllTimeStats,
 );
@@ -63,14 +63,14 @@ router.get(
 router.get(
   "/finance/dashboard",
   authenticate,
-  authorize(["admin", "kasir", "manajemen"]),
+  authorize(["admin", "kasir", "manajemen", "kepala_labkesmas"]),
   controller.getFinanceDashboard,
 );
 
 router.get(
   "/last-invoice",
   authenticate,
-  authorize(["admin", "kasir"]),
+  authorize(["admin", "kasir", "kepala_labkesmas"]),
   controller.getLastInvoice,
 );
 
@@ -79,19 +79,19 @@ router.get("/next-rm", authenticate, controller.getNextRm);
 router.get(
   "/check-nik/:nik",
   authenticate,
-  authorize(["input", "admin", "manajemen"]),
+  authorize(["input", "admin", "manajemen", "kepala_labkesmas"]),
   controller.checkPatientByNik,
 );
 
 router.get(
   "/check-rm/:rm",
   authenticate,
-  authorize(["input", "admin", "manajemen"]),
+  authorize(["input", "admin", "manajemen", "kepala_labkesmas"]),
   controller.checkPatientByRm,
 );
 
 // -----------------------------------------------------------------
-// 2. MAIN REGISTRATION & ID ROUTES
+// MAIN REGISTRATION & ID ROUTES
 // -----------------------------------------------------------------
 router.get(
   "/",
@@ -104,6 +104,7 @@ router.get(
     "lab",
     "validator",
     "manajemen",
+    "kepala_labkesmas",
   ]),
   controller.getAllRegistrations,
 );
@@ -119,6 +120,7 @@ router.get(
     "lab",
     "validator",
     "manajemen",
+    "kepala_labkesmas", // ✅ Tambah kepala_labkesmas (Agar Detail Pasien Tampil)
   ]),
   controller.getRegistrationById,
 );
@@ -145,7 +147,7 @@ router.delete(
 );
 
 // -----------------------------------------------------------------
-// 3. ACTIONS & WORKFLOW
+// ACTIONS & WORKFLOW
 // -----------------------------------------------------------------
 router.put(
   "/:id/receive",
@@ -223,6 +225,13 @@ router.delete(
   authenticate,
   authorize(["manajemen", "admin"]),
   controller.deleteCustomLHU,
+);
+
+router.put(
+  "/:id/pay",
+  authenticate,
+  authorize(["kasir", "admin"]),
+  controller.confirmPayment,
 );
 
 module.exports = router;

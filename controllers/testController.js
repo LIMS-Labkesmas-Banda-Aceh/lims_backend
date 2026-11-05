@@ -57,9 +57,9 @@ export const getTestsForRegistration = async (req, res) => {
   try {
     const { registrationId } = req.params;
     const user = req.user;
-    const userRoles = user?.roles || [];
+    const userRoles = user?.roles || (user?.role ? [user.role] : []);
 
-    const allowedRoles = ["lab", "admin", "validator", "manajemen"];
+    const allowedRoles = ["lab", "lab_input", "lab_verifikator", "admin"];
     const hasAccess = userRoles.some((r) => allowedRoles.includes(r));
 
     if (user && !hasAccess) {
@@ -231,11 +231,11 @@ export const updateTestResult = async (req, res) => {
     }
 
     // Jika user bertindak sebagai LAB (dan bukan admin), batasi instalasinya
-    if (
-      userRoles.includes("lab") &&
-      !userRoles.includes("admin") &&
-      user.instalasi_id
-    ) {
+    const isLabUser = userRoles.some((r) =>
+      ["lab", "lab_input", "lab_verifikator"].includes(r),
+    );
+
+    if (isLabUser && !userRoles.includes("admin") && user.instalasi_id) {
       const master = await prisma.master_pemeriksaan.findFirst({
         where: { nama_pemeriksaan: currentTest.pemeriksaan_name },
       });

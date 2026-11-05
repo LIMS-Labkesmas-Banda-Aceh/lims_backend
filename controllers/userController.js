@@ -28,15 +28,16 @@ exports.register = async (req, res) => {
     let userRoles = roles || (role ? [role] : ["input"]);
     if (!Array.isArray(userRoles)) userRoles = [userRoles];
 
-    // Cek jika mengandung role 'lab'
-    const isLabUser = userRoles.includes("lab");
+    // Cek jika mengandung role lab (termasuk sub-role lab_input dan lab_verifikator)
+    const isLabUser = userRoles.some((r) =>
+      ["lab", "lab_input", "lab_verifikator"].includes(r),
+    );
 
     const user = await UserModel.createUser({
       username,
       password,
       fullname,
       roles: userRoles,
-      //Pastikan instalasi_id di-parse ke Number jika ada nilainya
       instalasi_id:
         isLabUser &&
         instalasi_id !== undefined &&
@@ -49,7 +50,7 @@ exports.register = async (req, res) => {
     res.status(201).json({
       success: true,
       message: "User created successfully",
-      data: user, // Mengembalikan data lengkap user yang sudah diformat dari model
+      data: user,
     });
   } catch (err) {
     console.error("Error registering user:", err);

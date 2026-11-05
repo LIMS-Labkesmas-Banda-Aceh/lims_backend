@@ -1,4 +1,3 @@
-// src/models/registrationModel.js
 const prisma = require("../config/prisma");
 const moment = require("moment");
 const MasterModel = require("./masterModel");
@@ -101,10 +100,10 @@ const RegistrationModel = {
         last_rm: lastRmStr,
         next_rm: nextRmNum
           .toString()
-          .padStart(Math.max(lastRmStr.length, 4), "0"),
+          .padStart(Math.max(lastRmStr.length, 5), "0"),
       };
     }
-    return { last_rm: "-", next_rm: "0001" };
+    return { last_rm: "-", next_rm: "00001" };
   },
 
   async findById(id) {
@@ -183,7 +182,6 @@ const RegistrationModel = {
       status: { notIn: ["terdaftar", "proses_sampling"] },
     };
 
-    // Jika user memiliki role 'lab' dan bukan 'admin', filter berdasarkan instalasi miliknya
     if (rolesList.includes("lab") && !rolesList.includes("admin")) {
       whereClause.registration_details = {
         some: {
@@ -272,6 +270,14 @@ const RegistrationModel = {
     let total_biaya = 0;
     let validItems = [];
 
+    //  setting status pembayaran initial
+    let initialStatusPembayaran = "belum_bayar";
+    if (data.status_pembayaran === "gratis") {
+      initialStatusPembayaran = "gratis";
+    } else if (data.status_pembayaran === "sudah_bayar") {
+      initialStatusPembayaran = "sudah_bayar";
+    }
+
     if (items && items.length > 0) {
       const uniqueIds = [...new Set(items.map((i) => i.id))];
       const masterData = await MasterModel.getPemeriksaanByIds(uniqueIds);
@@ -284,7 +290,7 @@ const RegistrationModel = {
         })
         .filter(Boolean);
 
-      if (data.status_pembayaran === "berbayar") {
+      if (initialStatusPembayaran !== "gratis") {
         total_biaya = validItems.reduce(
           (sum, item) => sum + Number(item.harga) * item.qty,
           0,
@@ -315,7 +321,6 @@ const RegistrationModel = {
           waktu_daftar: serverTime,
           tgl_pengambilan: parseDate(data.tgl_pengambilan),
           no_sampel_lab: no_sampel_lab,
-          form_pe: data.form_pe || null,
           petugas_input: data.petugas_input || null,
           kode_ins: data.kode_ins || null,
           jenis_pemeriksaan: jenis_pemeriksaan_str,
@@ -323,12 +328,11 @@ const RegistrationModel = {
           no_reg: no_reg,
           catatan_tambahan: data.catatan_tambahan || null,
           status: "terdaftar",
-          status_pembayaran: data.status_pembayaran || "berbayar",
+          status_pembayaran: initialStatusPembayaran,
           last_sample_seq: max_seq,
           jenis_spesimen: data.jenis_spesimen || null,
           kondisi_sampel: data.kondisi_sampel || null,
 
-          // Inisialisasi default status WA saat buat registrasi baru
           wa_reg_status: "pending",
           wa_lhu_status: "pending",
           wa_sent_count: 0,
@@ -488,7 +492,7 @@ const RegistrationModel = {
             (sum, item) => sum + Number(item.harga) * item.qty,
             0,
           );
-          if ((fieldData.status_pembayaran || "berbayar") === "gratis")
+          if ((fieldData.status_pembayaran || "belum_bayar") === "gratis")
             calculatedTotal = 0;
 
           fieldData.total_biaya = calculatedTotal;
@@ -684,6 +688,18 @@ const RegistrationModel = {
     }
   },
 
+  // konfirmasi pembayaran kasih
+  async confirmPayment(id) {
+    return await prisma.registrations.update({
+      where: { id: Number(id) },
+      data: {
+        status_pembayaran: "sudah_bayar",
+        updated_at: new Date(),
+      },
+    });
+  },
+
+  // statistik keuangan realtime
   async getFinanceStats(period, startDate, endDate) {
     let dateFilter = "";
     if (period) {
@@ -712,9 +728,34 @@ const RegistrationModel = {
       dateFilter = `created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)`;
     }
 
-    const sqlSummary = `SELECT SUM(total_biaya) as total_revenue, COUNT(id) as total_transactions, SUM(CASE WHEN status_pembayaran = 'berbayar' THEN 1 ELSE 0 END) as paid_count, SUM(CASE WHEN status_pembayaran = 'gratis' THEN 1 ELSE 0 END) as free_count FROM registrations WHERE ${dateFilter} AND status NOT IN ('batal')`;
-    const sqlChart = `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') as date, SUM(total_biaya) as revenue FROM registrations WHERE ${dateFilter} AND status_pembayaran = 'berbayar' AND status NOT IN ('batal') GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d') ORDER BY date ASC`;
-    const sqlRecent = `SELECT id, no_reg, no_invoice, nama_pasien, total_biaya, status_pembayaran, created_at FROM registrations WHERE ${dateFilter} AND total_biaya > 0 ORDER BY created_at DESC`;
+    const sqlSummary = `
+      SELECT 
+        SUM(CASE WHEN status_pembayaran = 'sudah_bayar' THEN total_biaya ELSE 0 END) as total_revenue,
+        SUM(CASE WHEN status_pembayaran = 'belum_bayar' THEN total_biaya ELSE 0 END) as pending_revenue,
+        COUNT(id) as total_transactions,
+        SUM(CASE WHEN status_pembayaran = 'sudah_bayar' THEN 1 ELSE 0 END) as paid_count,
+        SUM(CASE WHEN status_pembayaran = 'belum_bayar' THEN 1 ELSE 0 END) as unpaid_count,
+        SUM(CASE WHEN status_pembayaran = 'gratis' THEN 1 ELSE 0 END) as free_count
+      FROM registrations 
+      WHERE ${dateFilter} AND status NOT IN ('batal')
+    `;
+
+    const sqlChart = `
+      SELECT 
+        DATE_FORMAT(created_at, '%Y-%m-%d') as date, 
+        SUM(total_biaya) as revenue 
+      FROM registrations 
+      WHERE ${dateFilter} AND status_pembayaran = 'sudah_bayar' AND status NOT IN ('batal') 
+      GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d') 
+      ORDER BY date ASC
+    `;
+
+    const sqlRecent = `
+      SELECT id, no_reg, no_invoice, nama_pasien, asal_sampel, total_biaya, status_pembayaran, created_at 
+      FROM registrations 
+      WHERE ${dateFilter} 
+      ORDER BY created_at DESC
+    `;
 
     const summaryRows = await prisma.$queryRawUnsafe(sqlSummary);
     const chartData = await prisma.$queryRawUnsafe(sqlChart);
@@ -725,10 +766,12 @@ const RegistrationModel = {
         summaryRows.length > 0
           ? {
               total_revenue: Number(summaryRows[0].total_revenue || 0),
+              pending_revenue: Number(summaryRows[0].pending_revenue || 0),
               total_transactions: Number(
                 summaryRows[0].total_transactions || 0,
               ),
               paid_count: Number(summaryRows[0].paid_count || 0),
+              unpaid_count: Number(summaryRows[0].unpaid_count || 0),
               free_count: Number(summaryRows[0].free_count || 0),
             }
           : null,

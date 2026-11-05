@@ -1,4 +1,3 @@
-// models/testModel.js
 const prisma = require("../config/prisma");
 
 const TestModel = {

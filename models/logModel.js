@@ -20,6 +20,7 @@ class LogModel {
           select: {
             fullname: true,
             username: true,
+            role: true,
             roles: {
               select: { role: true },
             },
@@ -33,15 +34,31 @@ class LogModel {
       take: 100,
     });
 
-    return logs.map((log) => ({
-      ...log,
-      users: log.users
-        ? {
-            ...log.users,
-            roles: log.users.roles ? log.users.roles.map((r) => r.role) : [],
-          }
-        : null,
-    }));
+    return logs.map((log) => {
+      if (!log.users) return log;
+
+      // SINKRONISASI DUAL-ROLE HANDLING UNTUK OUTPUT LOG
+      let rolesArray = [];
+      if (
+        log.users.roles &&
+        Array.isArray(log.users.roles) &&
+        log.users.roles.length > 0
+      ) {
+        rolesArray = log.users.roles.map((r) => r.role);
+      } else if (log.users.role) {
+        rolesArray = [log.users.role];
+      } else {
+        rolesArray = ["input"];
+      }
+
+      return {
+        ...log,
+        users: {
+          ...log.users,
+          roles: rolesArray,
+        },
+      };
+    });
   }
 
   static async getAccLogs() {

@@ -1,5 +1,3 @@
-// middleware/authMiddleware.js
-
 const jwt = require("jsonwebtoken");
 require("dotenv").config();
 const UserModel = require("../models/userModel");
@@ -29,7 +27,7 @@ exports.authenticate = async (req, res, next) => {
       process.env.JWT_SECRET || "your-secret-key",
     );
 
-    // Ambil user dari database untuk memastikan masih ada
+    // Ambil user dari database (Pastikan UserModel/Prisma menyertakan include: { roles: true })
     const user = await UserModel.findById(payload.id);
     if (!user) {
       return res.status(401).json({
@@ -38,15 +36,28 @@ exports.authenticate = async (req, res, next) => {
       });
     }
 
-    // Normalisasi array roles
-    const rolesArray = Array.isArray(user.roles) ? user.roles : [];
+    // SINKRONISASI ROLE (DUAL-ROLE HANDLING):
+    let rolesArray = [];
+
+    // Cek jika data dari tabel relasi user_roles[] ada
+    if (user.roles && Array.isArray(user.roles) && user.roles.length > 0) {
+      rolesArray = user.roles.map((r) => (typeof r === "object" ? r.role : r));
+    }
+    // Jika relasi user_roles kosong, gunakan kolom single-role (`user.role`)
+    else if (user.role) {
+      rolesArray = [user.role];
+    }
+    // Fallback jika dua-duanya kosong
+    else {
+      rolesArray = ["input"];
+    }
 
     req.user = {
       id: user.id,
       username: user.username,
       fullname: user.fullname,
-      roles: rolesArray, // ✅ DIPERBAIKI: Menyimpan array ke req.user.roles
-      role: rolesArray[0] || "input", // Fallback string untuk backward compatibility
+      roles: rolesArray,
+      role: rolesArray[0] || "input",
       instalasi_id: user.instalasi_id,
     };
 
@@ -91,8 +102,18 @@ exports.authorize = (allowedRoles = []) => {
     // Baca req.user.roles (Array) atau fallback ke req.user.role (String)
     const userRoles = req.user.roles || (req.user.role ? [req.user.role] : []);
 
-    // Cek apakah user punya SETIDAKNYA SATU role yang ada di allowedRoles
-    const hasPermission = userRoles.some((role) => allowedRoles.includes(role));
+    // Cek apakah user punya hak akses (termasuk aliasing sub-role lab)
+    const hasPermission = userRoles.some((userRole) => {
+      if (userRole === "admin") return true;
+      if (allowedRoles.includes(userRole)) return true;
+
+      // Jika Route meminta role 'lab', izinkan sub-role 'lab_input' dan 'lab_verifikator'
+      if (allowedRoles.includes("lab")) {
+        return ["lab", "lab_input", "lab_verifikator"].includes(userRole);
+      }
+
+      return false;
+    });
 
     if (hasPermission) {
       return next();

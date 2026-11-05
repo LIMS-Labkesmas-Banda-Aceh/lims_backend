@@ -1,4 +1,3 @@
-// models/settingModel.js
 const prisma = require('../config/prisma');
 
 const SettingModel = {

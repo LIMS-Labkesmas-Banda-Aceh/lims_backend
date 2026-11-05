@@ -1,5 +1,3 @@
-// src/services/wahaService.js
-
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -11,7 +9,7 @@ function formatToWahaJid(phone) {
   if (!phone) return null;
   let cleaned = phone.toString().replace(/\D/g, "");
 
-  // Validasi batas panjang nomor (mencegah typo nomor terlalu pendek)
+  // Validasi batas panjang nomor / mencegah typo nomor terlalu pendek
   if (cleaned.length < 10 || cleaned.length > 15) return null;
 
   if (cleaned.startsWith("0")) {

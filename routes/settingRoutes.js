@@ -3,7 +3,7 @@ const router = express.Router();
 const controller = require("../controllers/settingController");
 const { authenticate, authorize } = require("../middleware/authMiddleware");
 
-// Buat rute GET menjadi publik agar LHUPrintTemplate bisa mengambil kop surat dari halaman tracking
+// rute GET menjadi publik agar LHUPrintTemplate bisa mengambil kop surat dari halaman tracking
 router.get("/", controller.getSettings);
 
 // HANYA Admin yang boleh mengubah (PUT) pengaturan (Tetap wajib login)

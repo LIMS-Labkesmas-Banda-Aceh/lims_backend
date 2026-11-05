@@ -29,6 +29,7 @@ const UserModel = {
         username,
         password: hash,
         fullname,
+        role: roleList[0] || "input",
         instalasi_id: instalasi_id ? Number(instalasi_id) : null,
         roles: {
           create: roleList.map((role) => ({ role })),
@@ -128,9 +129,9 @@ const UserModel = {
     if (data.roles !== undefined) {
       const roleList = Array.isArray(data.roles) ? data.roles : [data.roles];
 
-      // Reset role lama lalu masukkan role baru secara tertata
+      updateData.role = roleList[0] || "input";
       updateData.roles = {
-        deleteMany: {}, // Hapus semua relasi role saat ini di tabel pivot user_roles
+        deleteMany: {},
         create: roleList.map((role) => ({ role })),
       };
     }

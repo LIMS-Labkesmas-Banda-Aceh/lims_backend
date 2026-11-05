@@ -124,7 +124,7 @@ model registrations {
   waktu_selesai_periksa DateTime?                        @db.DateTime(0)
   total_biaya           Decimal?                         @default(0.00) @db.Decimal(15, 2)
   catatan_tambahan      String?                          @db.Text
-  status_pembayaran     registrations_status_pembayaran? @default(berbayar)
+  status_pembayaran     registrations_status_pembayaran? @default(belum_bayar)
   last_sample_seq       Int?                             @default(0)
   link_hasil            String?                          @db.VarChar(255)
   dokter                String?                          @db.VarChar(150)
@@ -169,6 +169,8 @@ enum users_role {
   input
   sampler
   lab
+  lab_input       // Khusus Analis / Input Hasil Uji
+  lab_verifikator // Khusus Dokter / Verifikator Lab
   manajemen
   kasir
   validator
@@ -193,7 +195,8 @@ enum master_pemeriksaan_tipe {
 }
 
 enum registrations_status_pembayaran {
-  berbayar
+  belum_bayar
+  sudah_bayar
   gratis
 }
 
@@ -203,7 +206,7 @@ model users {
   username           String               @db.VarChar(50)
   fullname           String?              @db.VarChar(100)
   password           String               @db.VarChar(255)
-  role               users_role?          @default(input) // data lama
+  role               users_role?          @default(input) 
   roles              user_roles[]
   created_at         DateTime             @default(now()) @db.Timestamp(0)
   updated_at         DateTime             @default(now()) @db.Timestamp(0)
