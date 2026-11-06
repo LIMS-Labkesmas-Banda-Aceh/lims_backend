@@ -1,5 +1,3 @@
-// backend/src/utils/testAnalyzer.js
-
 const normalizeString = (str) => {
   if (str === null || str === undefined) return "";
   return String(str).trim().replace(/[–—]/g, "-").replace(/,/g, ".");
@@ -374,7 +372,7 @@ const smartAnalyzeResult = (nilai, configInput, gender) => {
 
   const cleanStr = rujukanStr.replace(/\s+/g, "");
 
-  // Percabangan Evaluasi Berbasis Angka vs Teks Bebas 
+  // Percabangan Evaluasi Berbasis Angka vs Teks Bebas
   if (!isNaN(valNum)) {
     // Evaluasi berbasis angka dengan Regex Tangguh
     const lteMatch = cleanStr.match(/(?:<=|≤)([\d.]+)/);

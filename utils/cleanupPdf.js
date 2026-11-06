@@ -12,7 +12,7 @@ const MAX_AGE_MS = MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
  */
 function cleanOldPdfs() {
   console.log(
-    `[Cleanup] Memulai pembersihan PDF LHU lama di folder results (Batas: ${MAX_AGE_DAYS} hari)...`,
+    `✅ [Cleanup] Memulai pembersihan PDF LHU lama di folder results (Batas: ${MAX_AGE_DAYS} hari)...`,
   );
 
   if (!fs.existsSync(RESULTS_DIR)) return;

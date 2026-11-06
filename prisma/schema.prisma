@@ -169,8 +169,8 @@ enum users_role {
   input
   sampler
   lab
-  lab_input       // Khusus Analis / Input Hasil Uji
-  lab_verifikator // Khusus Dokter / Verifikator Lab
+  lab_input       
+  lab_verifikator 
   manajemen
   kasir
   validator

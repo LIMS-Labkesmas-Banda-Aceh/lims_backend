@@ -59,7 +59,13 @@ export const getTestsForRegistration = async (req, res) => {
     const user = req.user;
     const userRoles = user?.roles || (user?.role ? [user.role] : []);
 
-    const allowedRoles = ["lab", "lab_input", "lab_verifikator", "admin"];
+    const allowedRoles = [
+      "lab",
+      "lab_input",
+      "lab_verifikator",
+      "admin",
+      "manajemen",
+    ];
     const hasAccess = userRoles.some((r) => allowedRoles.includes(r));
 
     if (user && !hasAccess) {
