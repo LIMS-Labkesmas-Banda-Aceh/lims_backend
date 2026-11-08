@@ -16,7 +16,13 @@ router.get(
 router.get(
   "/lab-queue",
   authenticate,
-  authorize(["lab", "admin", "kepala_labkesmas"]),
+  authorize([
+    "lab",
+    "lab_input",
+    "lab_verifikator",
+    "admin",
+    "kepala_labkesmas",
+  ]),
   controller.getLabQueue,
 );
 
@@ -102,6 +108,8 @@ router.get(
     "sampler",
     "kasir",
     "lab",
+    "lab_input",
+    "lab_verifikator",
     "validator",
     "manajemen",
     "kepala_labkesmas",
@@ -118,9 +126,11 @@ router.get(
     "sampler",
     "kasir",
     "lab",
+    "lab_input", 
+    "lab_verifikator",
     "validator",
     "manajemen",
-    "kepala_labkesmas", // ✅ Tambah kepala_labkesmas (Agar Detail Pasien Tampil)
+    "kepala_labkesmas",
   ]),
   controller.getRegistrationById,
 );
@@ -166,35 +176,35 @@ router.put(
 router.put(
   "/:id/send-to-lab",
   authenticate,
-  authorize(["sampler", "input", "kasir", "admin"]),
+  authorize(["sampler", "input", "admin"]),
   controller.sendToLab,
 );
 
 router.put(
   "/:id/start-process",
   authenticate,
-  authorize(["lab", "admin"]),
+  authorize(["lab", "lab_input", "admin"]),
   controller.startProcessing,
 );
 
 router.put(
   "/:id/spesimen",
   authenticate,
-  authorize(["lab", "admin"]),
+  authorize(["lab", "lab_input", "admin"]),
   controller.updateSpesimen,
 );
 
 router.put(
   "/:id/verify",
   authenticate,
-  authorize(["lab", "admin"]),
+  authorize(["lab", "lab_verifikator", "admin"]),
   controller.verifyRegistration,
 );
 
 router.put(
   "/:id/finalize",
   authenticate,
-  authorize(["validator", "admin"]),
+  authorize(["validator", "lab_verifikator", "admin"]),
   controller.finalizeRegistration,
 );
 

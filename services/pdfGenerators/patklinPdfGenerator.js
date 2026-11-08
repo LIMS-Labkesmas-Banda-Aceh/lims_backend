@@ -5,6 +5,11 @@ const QRCode = require("qrcode");
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
 
+const {
+  getDisplayRefRange,
+  smartAnalyzeResult,
+} = require("../../utils/testAnalyzer");
+
 const PUBLIC_RESULTS_DIR = path.join(
   __dirname,
   "..",
@@ -45,7 +50,7 @@ function cleanText(val) {
   return str === "" ? "-" : str;
 }
 
-// Helper format Tanggal Lahir & Umur (menggunakan kolom umur dari schema registrations)
+// Helper format Tanggal Lahir & Umur
 function formatTglLahirDanUmur(tglLahirStr, umurVal) {
   if (!tglLahirStr && !umurVal) return "-";
 
@@ -103,33 +108,38 @@ function formatTglLahirDanUmur(tglLahirStr, umurVal) {
   return `${formattedDate} / ${umurText}`;
 }
 
+// Fungsi render LHU Reference
 function renderLhuReference(test, gender) {
-  let rawText = "";
-
   if (
     test.deskripsi_rujukan &&
     test.deskripsi_rujukan.trim() !== "" &&
     !test.deskripsi_rujukan.trim().startsWith("{") &&
     !test.deskripsi_rujukan.toLowerCase().includes("lihat parameter")
   ) {
-    rawText = test.deskripsi_rujukan.trim();
-  } else if (gender === "L" && test.nilai_rujukan_pria) {
-    rawText = test.nilai_rujukan_pria;
-  } else if (gender === "P" && test.nilai_rujukan_wanita) {
-    rawText = test.nilai_rujukan_wanita;
-  } else {
-    rawText = test.nilai_rujukan || test.range_normal || "-";
+    const text = test.deskripsi_rujukan.trim();
+
+    if (text.includes("|")) {
+      const itemsHtml = text
+        .split("|")
+        .map((item) => `<div>${cleanText(item)}</div>`)
+        .join("");
+      return `<div style="text-align: left; display: inline-block; font-size: 10.5px; line-height: 1.3;">${itemsHtml}</div>`;
+    }
+
+    const formattedText = text
+      .replace(
+        /(\s*)(Normal\s*:|Risiko\s*:|Tinggi\s*:|Borderline\s*:|Rendah\s*:)/gi,
+        "\n$2",
+      )
+      .trim();
+
+    return `<div style="text-align: left; display: inline-block; font-size: 10.5px; line-height: 1.3; white-space: pre-line;">${cleanText(
+      formattedText,
+    )}</div>`;
   }
 
-  rawText = cleanText(rawText);
-
-  if (rawText.includes("|")) {
-    return rawText
-      .split("|")
-      .map((item) => `<div>${cleanText(item)}</div>`)
-      .join("");
-  }
-  return `<div style="white-space: pre-line;">${rawText}</div>`;
+  const displayRange = getDisplayRefRange(test, gender);
+  return cleanText(displayRange);
 }
 
 async function generatePatklinPdf(data, tests = []) {
@@ -230,7 +240,6 @@ async function generatePatklinPdf(data, tests = []) {
           padding: 0;
         }
 
-        /* Pembungkus utama untuk repeating header Puppeteer PDF */
         table.page-container {
           width: 100%;
           border-collapse: collapse;
@@ -267,7 +276,6 @@ async function generatePatklinPdf(data, tests = []) {
     <body>
 
       <table class="page-container">
-        <!-- HEADER KOP + BIODATA PASIEN (OTOMATIS TERCETAK DI HALAMAN 1, 2, DST) -->
         <thead class="page-header">
           <tr>
             <td>
@@ -303,7 +311,6 @@ async function generatePatklinPdf(data, tests = []) {
           </tr>
         </thead>
 
-        <!-- BODY HASIL PEMERIKSAAN & FOOTER -->
         <tbody class="page-body">
           <tr>
             <td>
@@ -323,9 +330,13 @@ async function generatePatklinPdf(data, tests = []) {
                   </tr>
                   ${tests
                     .map((test) => {
-                      const isAbnormal =
-                        test.status_abnormal === true ||
-                        test.is_abnormal === true;
+                      const status = smartAnalyzeResult(
+                        test.nilai,
+                        test,
+                        patientGender,
+                      );
+                      const isAbnormal = status !== "normal" && test.nilai;
+
                       return `
                       <tr>
                         <td>${cleanText(test.parameter_name)}</td>
@@ -333,7 +344,7 @@ async function generatePatklinPdf(data, tests = []) {
                           ${cleanText(test.nilai)}
                           ${isAbnormal ? '<span class="abnormal-star">*</span>' : ""}
                         </td>
-                        <td style="text-align: center;">${renderLhuReference(test, patientGender)}</td>
+                        <td style="text-align: center; vertical-align: middle;">${renderLhuReference(test, patientGender)}</td>
                         <td style="text-align: center;">${cleanText(test.satuan)}</td>
                         <td style="text-align: center; font-size: 9.5px; text-transform: uppercase;">${cleanText(test.metode)}</td>
                       </tr>

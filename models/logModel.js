@@ -69,6 +69,8 @@ class LogModel {
         nama_pasien: true,
         created_at: true,
         petugas_input: true,
+        petugas_sampling: true,
+        waktu_sampling: true,
         pemeriksa: true,
         waktu_pengambilan: true,
         verifikator: true,

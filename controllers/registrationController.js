@@ -20,7 +20,7 @@ if (!fs.existsSync(PUBLIC_RESULTS_DIR)) {
   fs.mkdirSync(PUBLIC_RESULTS_DIR, { recursive: true });
 }
 
-// GET ALL
+// 1. GET ALL
 exports.getAllRegistrations = async (req, res) => {
   try {
     const { search } = req.query;
@@ -54,7 +54,7 @@ exports.getAllRegistrations = async (req, res) => {
   }
 };
 
-// FILTER BY PARAMETER
+// 2. FILTER BY PARAMETER
 exports.getRegistrationsByParameter = async (req, res) => {
   try {
     const { parameterName } = req.query;
@@ -72,7 +72,7 @@ exports.getRegistrationsByParameter = async (req, res) => {
   }
 };
 
-// GET BY ID
+// 3. GET BY ID
 exports.getRegistrationById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -89,7 +89,7 @@ exports.getRegistrationById = async (req, res) => {
   }
 };
 
-// CHECK NIK
+// 4. CHECK NIK
 exports.checkPatientByNik = async (req, res) => {
   try {
     const { nik } = req.params;
@@ -121,7 +121,7 @@ exports.checkPatientByNik = async (req, res) => {
   }
 };
 
-// CHECK SAMPLE NO
+// 5. CHECK SAMPLE NO
 exports.checkSampleNo = async (req, res) => {
   try {
     const { no_sampel } = req.params;
@@ -147,7 +147,7 @@ exports.checkSampleNo = async (req, res) => {
   }
 };
 
-// FINANCE DASHBOARD
+// 6. FINANCE DASHBOARD
 exports.getFinanceDashboard = async (req, res) => {
   try {
     const { period, startDate, endDate } = req.query;
@@ -196,8 +196,12 @@ exports.createRegistration = async (req, res) => {
 
     if (fullRegistrationData && fullRegistrationData.no_kontak) {
       try {
-        const wahaRes =
-          await sendRegistrationNotification(fullRegistrationData);
+        // Mendukung dynamic session opsional dari body request
+        const customSession = req.body.session || null;
+        const wahaRes = await sendRegistrationNotification(
+          fullRegistrationData,
+          customSession,
+        );
         if (wahaRes) {
           waStatus = "success";
           waSentAt = new Date();
@@ -237,7 +241,7 @@ exports.createRegistration = async (req, res) => {
   }
 };
 
-// LAST INVOICE
+// 8. LAST INVOICE
 exports.getLastInvoice = async (req, res) => {
   try {
     const lastInvoice = await RegistrationModel.getLastInvoice();
@@ -248,10 +252,11 @@ exports.getLastInvoice = async (req, res) => {
   }
 };
 
-// START SAMPLING
+// 9. START SAMPLING
 exports.startSampling = async (req, res) => {
   try {
     const { id } = req.params;
+    const user = req.user;
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res
@@ -270,7 +275,15 @@ exports.startSampling = async (req, res) => {
       });
     }
 
-    await RegistrationModel.setStatus(id, "proses_sampling");
+    await prisma.registrations.update({
+      where: { id: Number(id) },
+      data: {
+        status: "proses_sampling",
+        petugas_sampling: user.fullname || user.username,
+        waktu_sampling: new Date(),
+      },
+    });
+
     res.json({
       success: true,
       message: "Status: Sedang dalam pengambilan sampel",
@@ -281,10 +294,12 @@ exports.startSampling = async (req, res) => {
   }
 };
 
-// HANDLER TERUSKAN KE LAB (Single instance)
+// 10. TERUSKAN KE LAB
 exports.sendToLab = async (req, res) => {
   try {
     const { id } = req.params;
+    const user = req.user;
+
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res
@@ -303,22 +318,17 @@ exports.sendToLab = async (req, res) => {
       });
     }
 
-    if (
-      registration.status === "terdaftar" &&
-      registration.asal_sampel === "Rujukan"
-    ) {
-      await prisma.registrations.update({
-        where: { id: Number(id) },
-        data: {
-          status: "diterima_lab",
-          tgl_pengambilan: new Date(),
-          waktu_pengambilan: new Date(),
-          updated_at: new Date(),
-        },
-      });
-    } else {
-      await RegistrationModel.setStatus(id, "diterima_lab");
-    }
+    await prisma.registrations.update({
+      where: { id: Number(id) },
+      data: {
+        status: "diterima_lab",
+        petugas_sampling:
+          registration.petugas_sampling || user.fullname || user.username,
+        waktu_sampling: registration.waktu_sampling || new Date(),
+        waktu_pengambilan: new Date(),
+        updated_at: new Date(),
+      },
+    });
 
     res.json({
       success: true,
@@ -330,17 +340,29 @@ exports.sendToLab = async (req, res) => {
   }
 };
 
-// RECEIVE SAMPLE
+// 11. RECEIVE SAMPLE
 exports.receiveSample = async (req, res) => {
   try {
     const { id } = req.params;
+    const user = req.user;
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res
         .status(404)
         .json({ success: false, message: "Registration not found" });
     }
-    await RegistrationModel.setStatus(id, "diterima_lab");
+    await prisma.registrations.update({
+      where: { id: Number(id) },
+      data: {
+        status: "diterima_lab",
+        petugas_sampling:
+          registration.petugas_sampling || user.fullname || user.username,
+        waktu_sampling: registration.waktu_sampling || new Date(),
+        waktu_pengambilan: new Date(),
+        updated_at: new Date(),
+      },
+    });
+
     res.json({ success: true, message: "Sampel diterima di lab" });
   } catch (err) {
     console.error("Error receiving sample:", err);
@@ -348,7 +370,7 @@ exports.receiveSample = async (req, res) => {
   }
 };
 
-// UPDATE REGISTRATION
+// 12. UPDATE REGISTRATION
 exports.updateRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -405,8 +427,7 @@ exports.updateRegistration = async (req, res) => {
   }
 };
 
-// DELETE REGISTRATION
-// DELETE REGISTRATION
+// 13. DELETE REGISTRATION
 exports.deleteRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -420,7 +441,6 @@ exports.deleteRegistration = async (req, res) => {
         .json({ success: false, message: "Data registrasi tidak ditemukan" });
     }
 
-    // Cek status pembayaran
     const isPaid =
       registration.status_pembayaran === "sudah_bayar" ||
       registration.status_pembayaran === "gratis" ||
@@ -434,7 +454,6 @@ exports.deleteRegistration = async (req, res) => {
       });
     }
 
-    // Petugas input biasa hanya boleh hapus jika status masih 'terdaftar'
     if (
       userRoles.includes("input") &&
       !userRoles.includes("admin") &&
@@ -455,7 +474,7 @@ exports.deleteRegistration = async (req, res) => {
   }
 };
 
-// HELPER UTILS
+// 14. HELPER UTILS
 exports.getNextSampleSeq = async (req, res) => {
   try {
     const result = await RegistrationModel.getNextSampleSeq();
@@ -470,7 +489,7 @@ exports.getNextSampleSeq = async (req, res) => {
   }
 };
 
-// CONFIRM PAYMENT (KASIR)
+// 15. CONFIRM PAYMENT (KASIR)
 exports.confirmPayment = async (req, res) => {
   try {
     const { id } = req.params;
@@ -502,7 +521,7 @@ exports.confirmPayment = async (req, res) => {
   }
 };
 
-//  GET LAB QUEUE
+// 16. GET LAB QUEUE
 exports.getLabQueue = async (req, res) => {
   try {
     const user = req.user;
@@ -519,7 +538,7 @@ exports.getLabQueue = async (req, res) => {
   }
 };
 
-// PUBLISH RESULTS
+// 17. PUBLISH RESULTS
 exports.publishResults = async (req, res) => {
   try {
     const { id } = req.params;
@@ -571,7 +590,7 @@ exports.publishResults = async (req, res) => {
   }
 };
 
-// START PROCESSING
+// 18. START PROCESSING
 exports.startProcessing = async (req, res) => {
   try {
     const { id } = req.params;
@@ -583,7 +602,7 @@ exports.startProcessing = async (req, res) => {
   }
 };
 
-// GET REGISTRATION STATS
+// 19. GET REGISTRATION STATS
 exports.getRegistrationStats = async (req, res) => {
   try {
     const sql = `
@@ -623,7 +642,7 @@ exports.getRegistrationStats = async (req, res) => {
   }
 };
 
-// VERIFY REGISTRATION
+// 20. VERIFY REGISTRATION
 exports.verifyRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -660,7 +679,7 @@ exports.verifyRegistration = async (req, res) => {
   }
 };
 
-// FINALIZE REGISTRATION
+// 21. FINALIZE REGISTRATION
 exports.finalizeRegistration = async (req, res) => {
   try {
     const { id } = req.params;
@@ -716,7 +735,7 @@ exports.finalizeRegistration = async (req, res) => {
   }
 };
 
-// GET ALL TIME STATS
+// 22. GET ALL TIME STATS
 exports.getAllTimeStats = async (req, res) => {
   try {
     const sql = `
@@ -760,7 +779,7 @@ exports.getAllTimeStats = async (req, res) => {
   }
 };
 
-// GET NEXT RM
+// 23. GET NEXT RM
 exports.getNextRm = async (req, res) => {
   try {
     const data = await RegistrationModel.getNextRekamMedik();
@@ -771,7 +790,7 @@ exports.getNextRm = async (req, res) => {
   }
 };
 
-// CHECK PATIENT BY RM
+// 24. CHECK PATIENT BY RM
 exports.checkPatientByRm = async (req, res) => {
   try {
     const { rm } = req.params;
@@ -803,7 +822,7 @@ exports.checkPatientByRm = async (req, res) => {
   }
 };
 
-// UPDATE SPESIMEN
+// 25. UPDATE SPESIMEN
 exports.updateSpesimen = async (req, res) => {
   try {
     const { id } = req.params;
@@ -819,7 +838,7 @@ exports.updateSpesimen = async (req, res) => {
   }
 };
 
-// UPLOAD CUSTOM LHU
+// 26. UPLOAD CUSTOM LHU
 exports.uploadCustomLHU = async (req, res) => {
   try {
     const { id } = req.params;
@@ -859,7 +878,7 @@ exports.uploadCustomLHU = async (req, res) => {
   }
 };
 
-// DELETE CUSTOM LHU
+// 27. DELETE CUSTOM LHU
 exports.deleteCustomLHU = async (req, res) => {
   try {
     const { id } = req.params;
@@ -891,10 +910,12 @@ exports.deleteCustomLHU = async (req, res) => {
   }
 };
 
-// SEND WAHA PDF MANUAL
+// 28. SEND WAHA PDF MANUAL
 exports.sendWahaPdfManual = async (req, res) => {
   try {
     const { id } = req.params;
+    const customSession = req.body.session || null; // Dukungan dynamic session opsional
+
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
       return res
@@ -933,6 +954,7 @@ exports.sendWahaPdfManual = async (req, res) => {
       registration,
       pdfPublicUrl,
       filename,
+      customSession,
     );
 
     if (!wahaResult) {

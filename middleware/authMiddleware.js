@@ -27,7 +27,7 @@ exports.authenticate = async (req, res, next) => {
       process.env.JWT_SECRET || "your-secret-key",
     );
 
-    // Ambil user dari database (Pastikan UserModel/Prisma menyertakan include: { roles: true })
+    // Ambil user dari database
     const user = await UserModel.findById(payload.id);
     if (!user) {
       return res.status(401).json({
@@ -39,16 +39,11 @@ exports.authenticate = async (req, res, next) => {
     // SINKRONISASI ROLE (DUAL-ROLE HANDLING):
     let rolesArray = [];
 
-    // Cek jika data dari tabel relasi user_roles[] ada
     if (user.roles && Array.isArray(user.roles) && user.roles.length > 0) {
       rolesArray = user.roles.map((r) => (typeof r === "object" ? r.role : r));
-    }
-    // Jika relasi user_roles kosong, gunakan kolom single-role (`user.role`)
-    else if (user.role) {
+    } else if (user.role) {
       rolesArray = [user.role];
-    }
-    // Fallback jika dua-duanya kosong
-    else {
+    } else {
       rolesArray = ["input"];
     }
 
@@ -102,14 +97,19 @@ exports.authorize = (allowedRoles = []) => {
     // Baca req.user.roles (Array) atau fallback ke req.user.role (String)
     const userRoles = req.user.roles || (req.user.role ? [req.user.role] : []);
 
-    // Cek apakah user punya hak akses (termasuk aliasing sub-role lab)
+    // 🔒 SINKRONISASI ALIASING SUB-ROLE LENGKAP
     const hasPermission = userRoles.some((userRole) => {
       if (userRole === "admin") return true;
       if (allowedRoles.includes(userRole)) return true;
 
-      // Jika Route meminta role 'lab', izinkan sub-role 'lab_input' dan 'lab_verifikator'
+      // Aliasing untuk Route Induk 'lab' (Diakses oleh lab, lab_input, & lab_verifikator)
       if (allowedRoles.includes("lab")) {
         return ["lab", "lab_input", "lab_verifikator"].includes(userRole);
+      }
+
+      // 4. Aliasing untuk Route Induk 'validator' (Diakses oleh validator & lab_verifikator)
+      if (allowedRoles.includes("validator")) {
+        return ["validator", "lab_verifikator"].includes(userRole);
       }
 
       return false;

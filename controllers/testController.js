@@ -65,6 +65,8 @@ export const getTestsForRegistration = async (req, res) => {
       "lab_verifikator",
       "admin",
       "manajemen",
+      "validator",
+      "kepala_labkesmas"
     ];
     const hasAccess = userRoles.some((r) => allowedRoles.includes(r));
 

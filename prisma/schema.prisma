@@ -110,6 +110,8 @@ model registrations {
   no_sampel_lab         String?                          @unique(map: "idx_unique_no_sampel") @db.VarChar(255)
   form_pe               String?                          @db.VarChar(50)
   petugas_input         String?                          @db.VarChar(50)
+  petugas_sampling      String?                          @db.VarChar(100)
+  waktu_sampling        DateTime?                        @db.Timestamp(0)
   kode_ins              String?                          @db.VarChar(50)
   jenis_pemeriksaan     String?                          @db.Text
   created_at            DateTime                         @default(now()) @db.Timestamp(0)
