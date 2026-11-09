@@ -9,14 +9,14 @@ const WAHA_API_KEY = process.env.WAHA_API_KEY;
 async function getActiveWahaSession(customSession = null) {
   if (customSession) return customSession;
   try {
-    const setting = await prisma.settings.findUnique({
-      where: { key: "waha_session" },
+    const setting = await prisma.system_settings.findUnique({
+      where: { setting_key: "waha_session" },
     });
-    if (setting && setting.value) return setting.value;
+    if (setting && setting.setting_value) return setting.setting_value;
   } catch (err) {
     console.warn("Gagal mengambil waha_session dari DB, fallback ke env.");
   }
-  return process.env.WAHA_SESSION || "session_BLKM_BandaAceh";
+  return process.env.WAHA_SESSION || "LIMS_BLKM_BandaAceh";
 }
 
 function formatToWahaJid(phone) {

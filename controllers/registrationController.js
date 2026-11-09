@@ -647,7 +647,7 @@ exports.verifyRegistration = async (req, res) => {
   try {
     const { id } = req.params;
     const user = req.user;
-    const userRoles = user.roles || [];
+    const userRoles = user.roles || (user.role ? [user.role] : []);
 
     const registration = await RegistrationModel.findById(id);
     if (!registration) {
@@ -665,13 +665,24 @@ exports.verifyRegistration = async (req, res) => {
         message: "Akses ditolak untuk melakukan verifikasi",
       });
     }
-    await RegistrationModel.setVerified(id, user.fullname);
+
+    const namaVerifikator = user.fullname || user.username;
+
+    await prisma.registrations.update({
+      where: { id: Number(id) },
+      data: {
+        status: "selesai_uji",
+        verifikator: namaVerifikator,
+        verified_at: new Date(),
+        updated_at: new Date(),
+      },
+    });
 
     res.json({
       success: true,
       message:
         "Data berhasil diverifikasi dan diteruskan ke Dokter / Validator",
-      data: { verifikator: user.fullname },
+      data: { verifikator: namaVerifikator },
     });
   } catch (err) {
     console.error("Error verifying registration:", err);

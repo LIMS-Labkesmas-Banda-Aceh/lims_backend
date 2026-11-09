@@ -1,4 +1,3 @@
-// controllers/logController.js
 const LogModel = require("../models/logModel");
 
 exports.getLoginLogs = async (req, res) => {

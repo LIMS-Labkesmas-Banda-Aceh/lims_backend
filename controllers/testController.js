@@ -66,7 +66,7 @@ export const getTestsForRegistration = async (req, res) => {
       "admin",
       "manajemen",
       "validator",
-      "kepala_labkesmas"
+      "kepala_labkesmas",
     ];
     const hasAccess = userRoles.some((r) => allowedRoles.includes(r));
 
@@ -300,8 +300,17 @@ export const updateTestResult = async (req, res) => {
     });
 
     const regId = currentTest.registration_id;
-    if (user.fullname) {
-      await RegistrationModel.setPemeriksa(regId, user.fullname);
+    if (user && (user.fullname || user.username)) {
+      const namaPemeriksa = user.fullname || user.username;
+
+      await prisma.registrations.update({
+        where: { id: Number(regId) },
+        data: {
+          pemeriksa: namaPemeriksa,
+          waktu_pengambilan: new Date(),
+          updated_at: new Date(),
+        },
+      });
     }
 
     // Cek seluruh tes untuk registrasi ini
