@@ -1,5 +1,3 @@
-// controllers/testController.js
-
 import prisma from "../config/prisma.js";
 import TestModel from "../models/testModel.js";
 import RegistrationModel from "../models/registrationModel.js";

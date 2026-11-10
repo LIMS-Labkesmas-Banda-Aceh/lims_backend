@@ -5,7 +5,7 @@ const prisma = require("../config/prisma");
 const WAHA_URL = process.env.WAHA_URL || "https://wa.labkesmas-aceh.go.id";
 const WAHA_API_KEY = process.env.WAHA_API_KEY;
 
-// Helper untuk mendapatkan session aktif dari DB atau ENV
+// Helper untuk mendapatkan session aktif dari DB (system_settings) atau ENV
 async function getActiveWahaSession(customSession = null) {
   if (customSession) return customSession;
   try {
@@ -58,12 +58,16 @@ async function sendRegistrationNotification(data, customSession = null) {
     const message =
       `Assalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
       `Yth. Bapak/Ibu *${nama}*\n\n` +
-      `Terima kasih telah melakukan pendaftaran pemeriksaan laboratorium di Balai Laboratorium Kesehatan Masyarakat Banda Aceh.\n\n` +
+      `Terima kasih telah melakukan pendaftaran pemeriksaan laboratorium di Balai Laboratorium Kesehatan Masyarakat Banda Aceh. Kepercayaan Anda merupakan prioritas bagi kami.\n\n` +
       `Berikut adalah rincian data pendaftaran Anda:\n` +
       `- No. Registrasi: *${noReg}*\n` +
       `- NIK: *${nik}*\n\n` +
-      `Cara Cek Status & Unduh LHU: 👉 https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
+      `Cara Cek Status & Unduh Hasil Lab (LHU): Anda dapat memantau progres pemeriksaan secara berkala serta mengunduh Laporan Hasil Uji (LHU) melalui tautan berikut: 👉 https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
+      `Petunjuk: Masukkan NIK dan No. Registrasi di atas pada halaman pelacakan yang tersedia.\n\n` +
+      `Jika terdapat hal yang ingin dikonfirmasi, silakan menghubungi petugas kami.\n\n` +
       `Salam sehat selalu.\n` +
+      `Wassalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Hormat kami,\n` +
       `*Balai Laboratorium Kesehatan Masyarakat Banda Aceh*`;
 
     const res = await fetch(`${WAHA_URL}/api/sendText`, {
@@ -83,10 +87,10 @@ async function sendRegistrationNotification(data, customSession = null) {
 
     const responseData = await res.json();
     if (!res.ok) {
-      console.error(`❌ Gagal WA Reg (${sessionToUse}):`, responseData);
+      console.error(` Gagal WA Reg (${sessionToUse}):`, responseData);
       return null;
     }
-    console.log(`✅ WA Reg terkirim via session [${sessionToUse}]`);
+    console.log(` WA Reg terkirim via session [${sessionToUse}]`);
     return responseData;
   } catch (error) {
     console.error("💥 Error WAHA Registrasi Exception:", error.message);
@@ -115,18 +119,58 @@ async function sendLhuPdfNotification(
     const caption =
       `Assalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
       `Yth. Bapak/Ibu *${nama}*,\n` +
-      `Hasil pemeriksaan laboratorium Anda di Balai Laboratorium Kesehatan Masyarakat Banda Aceh telah selesai.\n\n` +
-      `Berikut rincian pemeriksaan Anda:\n` +
+      `Hasil pemeriksaan laboratorium Anda di Balai Laboratorium Kesehatan Masyarakat Banda Aceh telah selesai dan resmi diterbitkan.\n\n` +
+      `Berikut adalah rincian data pemeriksaan Anda:\n` +
       `- No. Registrasi: *${noReg}*\n` +
       `- NIK: *${nik}*\n\n` +
-      `Dokumen LHU (PDF) terlampir pada pesan ini.\n\n` +
-      `Salam sehat selalu,\n` +
+      `Dokumen LHU (PDF) terlampir pada pesan ini. Anda juga dapat mengunduhnya mandiri melalui:\n` +
+      `🔗 https://lims.labkesmas-aceh.go.id/cek-status\n\n` +
+      `Untuk membantu kami meningkatkan kualitas layanan, mohon kesediaannya mengisi survey kepuasan melalui tautan berikut:\n` +
+      `📋 https://s.kemkes.go.id/surveykepuasanblkmaceh\n\n` +
+      `Terima kasih atas kepercayaan Anda. Salam sehat selalu.\n\n` +
+      `Wassalamu’alaikum warahmatullahi wabarakatuh,\n\n` +
+      `Hormat kami,\n` +
       `*Balai Laboratorium Kesehatan Masyarakat Banda Aceh*`;
+
+    // ----------------------------------------------------------------------
+    // MENYIAPKAN PAYLOAD PDF LHU (LENGKAP DENGAN MIMETYPE)
+    // ----------------------------------------------------------------------
+    const finalFilename = filename || `LHU_${noReg}.pdf`;
 
     let filePayload = {
       url: pdfPublicUrl,
-      filename: filename || `LHU_${noReg}.pdf`,
+      filename: finalFilename,
+      mimetype: "application/pdf", // 🔥 KUNCI UTAMA: Agar WAHA tidak mengirimnya sebagai .bin
     };
+
+    // Pengecekan file lokal (Fallback Base64 untuk mode testing)
+    const possiblePaths = [
+      path.join(process.cwd(), "public", "results", finalFilename),
+      path.join(__dirname, "..", "..", "public", "results", finalFilename),
+      path.join(__dirname, "..", "public", "results", finalFilename),
+    ];
+
+    let pdfLocalPath = "";
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        pdfLocalPath = p;
+        break;
+      }
+    }
+
+    const isRealProductionServer =
+      process.env.NODE_ENV === "production" &&
+      process.env.IS_SERVER_KANTOR === "true";
+
+    if (pdfLocalPath && !isRealProductionServer) {
+      console.log(`[WAHA - ${sessionToUse}] Sending PDF via Base64 Payload...`);
+      const pdfBuffer = fs.readFileSync(pdfLocalPath);
+      filePayload = {
+        mimetype: "application/pdf",
+        filename: finalFilename,
+        data: pdfBuffer.toString("base64"),
+      };
+    }
 
     const res = await fetch(`${WAHA_URL}/api/sendFile`, {
       method: "POST",
@@ -149,7 +193,7 @@ async function sendLhuPdfNotification(
       console.error(`Gagal kirim WA PDF LHU (${sessionToUse}):`, responseData);
       return null;
     }
-    console.log(`✅ WA PDF LHU terkirim via session [${sessionToUse}]`);
+    console.log(`WA PDF LHU terkirim via session [${sessionToUse}]`);
     return responseData;
   } catch (error) {
     console.error("Error Fetch WAHA File:", error.message);

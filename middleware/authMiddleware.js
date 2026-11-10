@@ -97,7 +97,7 @@ exports.authorize = (allowedRoles = []) => {
     // Baca req.user.roles (Array) atau fallback ke req.user.role (String)
     const userRoles = req.user.roles || (req.user.role ? [req.user.role] : []);
 
-    // 🔒 SINKRONISASI ALIASING SUB-ROLE LENGKAP
+    // SINKRONISASI ALIASING SUB-ROLE LENGKAP
     const hasPermission = userRoles.some((userRole) => {
       if (userRole === "admin") return true;
       if (allowedRoles.includes(userRole)) return true;
@@ -107,7 +107,7 @@ exports.authorize = (allowedRoles = []) => {
         return ["lab", "lab_input", "lab_verifikator"].includes(userRole);
       }
 
-      // 4. Aliasing untuk Route Induk 'validator' (Diakses oleh validator & lab_verifikator)
+      // Aliasing untuk Route Induk 'validator' (Diakses oleh validator & lab_verifikator)
       if (allowedRoles.includes("validator")) {
         return ["validator", "lab_verifikator"].includes(userRole);
       }
