@@ -201,7 +201,11 @@ exports.createRegistration = async (req, res) => {
     const isWaDisabled =
       (req.body.session || waSetting?.setting_value) === "disabled";
 
-    if (fullRegistrationData && fullRegistrationData.no_kontak) {
+    if (
+      !isWaDisabled &&
+      fullRegistrationData &&
+      fullRegistrationData.no_kontak
+    ) {
       try {
         // Mendukung dynamic session opsional dari body request
         const customSession = req.body.session || null;
@@ -245,6 +249,87 @@ exports.createRegistration = async (req, res) => {
     res
       .status(500)
       .json({ success: false, message: "Server error: " + err.message });
+  }
+};
+
+// 7B. CREATE REGISTRATION KESLING (PPC / NON-PPC - MENDUKUNG BULK / MULTI SAMPEL)
+exports.createKeslingRegistration = async (req, res) => {
+  try {
+    const data = req.body;
+    const user = req.user;
+
+    if (!data.petugas_input) {
+      data.petugas_input = user.fullname || user.username;
+    }
+
+    const createdList = await RegistrationModel.createKeslingBulk(data);
+
+    let waStatus = "pending";
+    let waSentAt = null;
+
+    // Cek apakah notifikasi WA dinonaktifkan di system_settings (sinkron dengan update terbarumu)
+    const waSetting = await prisma.system_settings.findUnique({
+      where: { setting_key: "waha_session" },
+    });
+    const customSession = req.body.session || null;
+    const isWaDisabled =
+      (customSession || waSetting?.setting_value) === "disabled";
+
+    // Kirim HANYA 1 pesan WA rangkuman jika WA aktif dan no_kontak diisi
+    if (!isWaDisabled && createdList.length > 0 && data.no_kontak) {
+      try {
+        const firstReg = await RegistrationModel.findById(createdList[0].id);
+        const totalSemuaBiaya = createdList.reduce(
+          (sum, item) => sum + item.total_biaya,
+          0,
+        );
+        const listNoSampel = createdList.map((c) => c.no_sampel_lab).join(", ");
+
+        const consolidatedDataForWa = {
+          ...firstReg,
+          nama_pasien: data.nama_pasien,
+          no_reg:
+            createdList.length > 1
+              ? `${createdList[0].no_reg} s/d ${createdList[createdList.length - 1].no_reg} (${createdList.length} Sampel)`
+              : createdList[0].no_reg,
+          no_sampel_lab: listNoSampel,
+          total_biaya: totalSemuaBiaya,
+        };
+
+        const wahaRes = await sendRegistrationNotification(
+          consolidatedDataForWa,
+          customSession,
+        );
+
+        waStatus = wahaRes ? "success" : "failed";
+        waSentAt = new Date();
+      } catch (waErr) {
+        console.error("Gagal mengirim WA Registrasi Kesling:", waErr);
+        waStatus = "failed";
+        waSentAt = new Date();
+      }
+
+      const createdIds = createdList.map((c) => c.id);
+      await prisma.registrations.updateMany({
+        where: { id: { in: createdIds } },
+        data: {
+          wa_reg_status: waStatus,
+          wa_reg_sent_at: waSentAt,
+        },
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: `Berhasil mendaftarkan ${createdList.length} sampel Kesehatan Lingkungan!`,
+      data: createdList,
+      wa_reg_status: waStatus,
+    });
+  } catch (err) {
+    console.error("Error creating kesling registration:", err);
+    res
+      .status(500)
+      .json({ success: false, message: err.message || "Server error" });
   }
 };
 

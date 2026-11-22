@@ -140,6 +140,7 @@ model registrations {
   kondisi_sampel        String?                          @db.VarChar(100)
   registration_details  registration_details[]
   registration_tests    registration_tests[]
+  kesling_detail        registration_kesling_details?
 
   // LOGS & STATUS PENGECEKAN WHATSAPP
   wa_reg_status         String?                          @default("pending") @db.VarChar(20) // pending | success | failed
@@ -163,7 +164,23 @@ enum registrations_jenis_kelamin {
   P
 }
 
+model registration_kesling_details {
+  id                Int                   @id @default(autoincrement())
+  registration_id   Int                   @unique
+  kategori_kesling  enum_kesling_kategori // PPC | NON_PPC | VEKTOR
+  jenis_sampel      String?               @db.VarChar(100) // Misal: Air Minum, Air Bersih, Makanan
+  kabupaten_kota    String?               @db.VarChar(100) // Asal Kabupaten/Kota Sampel
+  titik_sampling    String?               @db.VarChar(255) // Lokasi titik pengambilan
+  petugas_sampling  String?               @db.VarChar(100) // Nama pengambil sampel (khusus PPC)
+  
+  registrations     registrations         @relation(fields: [registration_id], references: [id], onDelete: Cascade)
+}
 
+enum enum_kesling_kategori {
+  PPC
+  NON_PPC
+  VEKTOR
+}
 
 // enum
 enum users_role {

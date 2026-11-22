@@ -126,7 +126,7 @@ router.get(
     "sampler",
     "kasir",
     "lab",
-    "lab_input", 
+    "lab_input",
     "lab_verifikator",
     "validator",
     "manajemen",
@@ -140,6 +140,13 @@ router.post(
   authenticate,
   authorize(["input", "admin"]),
   controller.createRegistration,
+);
+
+router.post(
+  "/kesling",
+  authenticate,
+  authorize(["input", "admin"]),
+  controller.createKeslingRegistration,
 );
 
 router.put(

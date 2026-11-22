@@ -23,6 +23,7 @@ const RegistrationModel = {
   async getAll() {
     const clinicalRows = await prisma.registrations.findMany({
       include: {
+        kesling_detail: true,
         registration_tests: true,
         registration_details: {
           include: {
@@ -427,6 +428,221 @@ const RegistrationModel = {
     });
   },
 
+  async createKeslingBulk(data) {
+    const {
+      items,
+      jumlah_sampel = 1,
+      start_seq,
+      kategori_kesling, // 'PPC' | 'NON_PPC'
+      jenis_sampel,
+      kabupaten_kota,
+      titik_sampling,
+      petugas_sampling,
+      kode_sampel_instalasi = "KL",
+    } = data;
+
+    const totalBottles = Math.max(1, parseInt(jumlah_sampel, 10) || 1);
+    const startNumber = parseInt(start_seq, 10);
+
+    if (!startNumber || isNaN(startNumber)) {
+      throw new Error("Start Nomor Urut Sampel wajib diisi dan berupa angka!");
+    }
+
+    const bulan = new Date().getMonth() + 1;
+    const tahun = new Date().getFullYear();
+
+    // Validasi ketersediaan seluruh nomor sampel sebelum insert
+    const generatedSampleNumbers = [];
+    for (let i = 0; i < totalBottles; i++) {
+      const currentSeq = startNumber + i;
+      const sampleStr =
+        `${kode_sampel_instalasi} ${currentSeq} ${bulan} ${tahun}`.toUpperCase();
+      const isAvailable = await this.checkSampleAvailability(sampleStr);
+      if (!isAvailable) {
+        throw new Error(
+          `Nomor Sampel "${sampleStr}" bentrok / sudah digunakan di database.`,
+        );
+      }
+      generatedSampleNumbers.push({ seq: currentSeq, sampleStr });
+    }
+
+    const parseDate = (dateStr) => {
+      if (!dateStr) return null;
+      const m = moment(dateStr);
+      return m.isValid() ? m.toDate() : null;
+    };
+
+    const serverTime = new Date();
+    let total_biaya_per_sampel = 0;
+    let validItems = [];
+
+    let initialStatusPembayaran = "belum_bayar";
+    if (data.status_pembayaran === "gratis") {
+      initialStatusPembayaran = "gratis";
+    } else if (data.status_pembayaran === "sudah_bayar") {
+      initialStatusPembayaran = "sudah_bayar";
+    }
+
+    if (items && items.length > 0) {
+      const uniqueIds = [...new Set(items.map((i) => i.id))];
+      const masterData = await MasterModel.getPemeriksaanByIds(uniqueIds);
+
+      validItems = items
+        .map((reqItem) => {
+          const master = masterData.find((m) => m.id == reqItem.id);
+          if (!master) return null;
+          return { ...master, qty: reqItem.qty || 1 };
+        })
+        .filter(Boolean);
+
+      if (initialStatusPembayaran !== "gratis") {
+        total_biaya_per_sampel = validItems.reduce(
+          (sum, item) => sum + Number(item.harga) * item.qty,
+          0,
+        );
+      }
+    }
+
+    const createdRecords = [];
+
+    await prisma.$transaction(async (tx) => {
+      const jenis_pemeriksaan_str = validItems
+        .map((i) => `${i.nama_pemeriksaan} (${i.qty})`)
+        .join(", ");
+
+      const datePart = moment().format("YYYYMMDD");
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date();
+      endOfDay.setHours(23, 59, 59, 999);
+      let dailyCount = await tx.registrations.count({
+        where: { created_at: { gte: startOfDay, lte: endOfDay } },
+      });
+
+      for (let i = 0; i < totalBottles; i++) {
+        dailyCount += 1;
+        const no_reg = `REG-${datePart}-${String(dailyCount).padStart(3, "0")}`;
+        const { seq, sampleStr } = generatedSampleNumbers[i];
+
+        const namaPelangganFinal =
+          totalBottles > 1
+            ? `${data.nama_pasien} (Sampel #${i + 1})`
+            : data.nama_pasien;
+
+        const reg = await tx.registrations.create({
+          data: {
+            nama_pasien: namaPelangganFinal,
+            alamat: data.alamat || null,
+            no_kontak: data.no_kontak || null,
+            asal_sampel: kategori_kesling,
+            pengirim_instansi: data.pengirim_instansi || null,
+            tgl_daftar: serverTime,
+            waktu_daftar: serverTime,
+            tgl_pengambilan: parseDate(data.tgl_pengambilan),
+            waktu_sampling: parseDate(data.tgl_pengambilan),
+            petugas_sampling: petugas_sampling || null,
+            kondisi_sampel: data.kondisi_sampel || null,
+            jenis_spesimen: jenis_sampel || null,
+            no_sampel_lab: sampleStr,
+            petugas_input: data.petugas_input || null,
+            kode_ins: kode_sampel_instalasi,
+            jenis_pemeriksaan: jenis_pemeriksaan_str,
+            total_biaya: total_biaya_per_sampel,
+            no_reg: no_reg,
+            catatan_tambahan: data.catatan_tambahan || null,
+            status: "terdaftar",
+            status_pembayaran: initialStatusPembayaran,
+            last_sample_seq: seq,
+            wa_reg_status: "pending",
+            wa_lhu_status: "pending",
+            wa_sent_count: 0,
+          },
+        });
+
+        await tx.registration_kesling_details.create({
+          data: {
+            registration_id: reg.id,
+            kategori_kesling: kategori_kesling,
+            jenis_sampel: jenis_sampel || null,
+            kabupaten_kota: kabupaten_kota || null,
+            titik_sampling: titik_sampling || null,
+            petugas_sampling: petugas_sampling || null,
+          },
+        });
+
+        if (validItems.length > 0) {
+          for (const item of validItems) {
+            let testParameters = [];
+            const headerPemeriksaanName = item.nama_pemeriksaan;
+
+            const dbParams = await tx.master_pemeriksaan_parameters.findMany({
+              where: { master_pemeriksaan_id: Number(item.id) },
+              orderBy: { urutan: "asc" },
+            });
+
+            if (dbParams && dbParams.length > 0) {
+              testParameters = dbParams.map((p) => ({
+                parameter_name: p.parameter_name,
+                satuan: p.satuan,
+                nilai_rujukan: p.nilai_rujukan,
+                deskripsi_rujukan: p.deskripsi_rujukan,
+                metode: p.metode,
+              }));
+            } else {
+              testParameters.push({
+                parameter_name: item.nama_pemeriksaan,
+                satuan: item.satuan,
+                nilai_rujukan: item.nilai_rujukan,
+                deskripsi_rujukan: item.deskripsi_rujukan,
+                metode: item.metode,
+              });
+            }
+
+            for (let q = 0; q < item.qty; q++) {
+              await tx.registration_details.create({
+                data: {
+                  registration_id: reg.id,
+                  pemeriksaan_id: Number(item.id),
+                  harga_saat_ini: item.harga,
+                },
+              });
+
+              for (const param of testParameters) {
+                const finalParamName =
+                  item.qty > 1
+                    ? `${param.parameter_name} #${q + 1}`
+                    : param.parameter_name;
+
+                await tx.registration_tests.create({
+                  data: {
+                    registration_id: reg.id,
+                    pemeriksaan_name: headerPemeriksaanName,
+                    parameter_name: finalParamName,
+                    satuan: param.satuan || null,
+                    nilai_rujukan: param.nilai_rujukan || null,
+                    deskripsi_rujukan:
+                      param.deskripsi_rujukan || item.deskripsi_rujukan || null,
+                    metode: param.metode || null,
+                    status: "pending",
+                  },
+                });
+              }
+            }
+          }
+        }
+
+        createdRecords.push({
+          id: reg.id,
+          no_reg: reg.no_reg,
+          no_sampel_lab: reg.no_sampel_lab,
+          total_biaya: Number(reg.total_biaya),
+        });
+      }
+    });
+
+    return createdRecords;
+  },
+
   async update(id, data) {
     const { items, pemeriksaan_ids, ...fieldData } = data;
 
@@ -690,10 +906,25 @@ const RegistrationModel = {
 
   // konfirmasi pembayaran kasih
   async confirmPayment(id) {
+    const existing = await prisma.registrations.findUnique({
+      where: { id: Number(id) },
+      include: { kesling_detail: true },
+    });
+
+    const isKesling =
+      existing?.kesling_detail !== null ||
+      ["PPC", "NON_PPC", "VEKTOR"].includes(existing?.asal_sampel);
+
+    const nextStatus =
+      isKesling && existing.status === "terdaftar"
+        ? "diterima_lab"
+        : existing.status;
+
     return await prisma.registrations.update({
       where: { id: Number(id) },
       data: {
         status_pembayaran: "sudah_bayar",
+        status: nextStatus,
         updated_at: new Date(),
       },
     });
