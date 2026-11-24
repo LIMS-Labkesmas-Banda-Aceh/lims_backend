@@ -111,6 +111,7 @@ const RegistrationModel = {
     const registration = await prisma.registrations.findUnique({
       where: { id: Number(id) },
       include: {
+        kesling_detail: true,
         registration_details: {
           include: {
             master_pemeriksaan: { select: { nama_pemeriksaan: true } },
@@ -476,10 +477,16 @@ const RegistrationModel = {
     let total_biaya_per_sampel = 0;
     let validItems = [];
 
+    const statusBayarNormalized = (data.status_pembayaran || "")
+      .toString()
+      .toLowerCase();
     let initialStatusPembayaran = "belum_bayar";
-    if (data.status_pembayaran === "gratis") {
+    if (statusBayarNormalized === "gratis") {
       initialStatusPembayaran = "gratis";
-    } else if (data.status_pembayaran === "sudah_bayar") {
+    } else if (
+      statusBayarNormalized === "sudah_bayar" ||
+      statusBayarNormalized === "lunas"
+    ) {
       initialStatusPembayaran = "sudah_bayar";
     }
 
@@ -888,6 +895,29 @@ const RegistrationModel = {
           }
         }
 
+        // Otomatis teruskan sampel Kesling ke Lab saat kasir menyimpan invoice (status_pembayaran -> sudah_bayar)
+        if (updatePayload.status_pembayaran === "sudah_bayar") {
+          const currentReg = await tx.registrations.findUnique({
+            where: { id: Number(id) },
+            include: { kesling_detail: true },
+          });
+          const isKesling =
+            currentReg?.kesling_detail !== null ||
+            ["PPC", "NON_PPC", "VEKTOR", "VEKTOR_BPP"].includes(
+              currentReg?.asal_sampel,
+            );
+          if (isKesling && currentReg?.status === "terdaftar") {
+            updatePayload.status = "diterima_lab";
+          }
+        }
+
+        if (Object.keys(updatePayload).length > 0) {
+          await tx.registrations.update({
+            where: { id: Number(id) },
+            data: updatePayload,
+          });
+        }
+
         if (Object.keys(updatePayload).length > 0) {
           await tx.registrations.update({
             where: { id: Number(id) },
@@ -913,7 +943,9 @@ const RegistrationModel = {
 
     const isKesling =
       existing?.kesling_detail !== null ||
-      ["PPC", "NON_PPC", "VEKTOR"].includes(existing?.asal_sampel);
+      ["PPC", "NON_PPC", "VEKTOR", "VEKTOR_BPP"].includes(
+        existing?.asal_sampel,
+      );
 
     const nextStatus =
       isKesling && existing.status === "terdaftar"
