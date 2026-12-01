@@ -19,7 +19,7 @@ const TestModel = {
     return test;
   },
 
-  // // Menarik data lengkap pasien/registrasi terkait
+  // Menarik data lengkap pasien/registrasi terkait
   async getRegistrationsByParameter(parameterName) {
     return await prisma.registration_tests.findMany({
       where: {

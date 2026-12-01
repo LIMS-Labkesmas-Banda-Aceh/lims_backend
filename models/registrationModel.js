@@ -25,6 +25,7 @@ const RegistrationModel = {
       include: {
         kesling_detail: true,
         registration_tests: true,
+        mikrobiologi_detail: true,
         registration_details: {
           include: {
             master_pemeriksaan: {
@@ -112,6 +113,7 @@ const RegistrationModel = {
       where: { id: Number(id) },
       include: {
         kesling_detail: true,
+        mikrobiologi_detail: true,
         registration_details: {
           include: {
             master_pemeriksaan: { select: { nama_pemeriksaan: true } },
@@ -340,6 +342,17 @@ const RegistrationModel = {
           wa_sent_count: 0,
         },
       });
+
+      if (data.is_mikrobiologi || data.kabupaten_kota) {
+        await tx.registration_mikrobiologi_details.create({
+          data: {
+            registration_id: reg.id,
+            kabupaten_kota: data.kabupaten_kota || null,
+            jenis_sampel: data.jenis_spesimen || null,
+            merk_reagen: data.merk_reagen || null,
+          },
+        });
+      }
 
       if (validItems.length > 0) {
         for (const item of validItems) {
@@ -909,13 +922,6 @@ const RegistrationModel = {
           if (isKesling && currentReg?.status === "terdaftar") {
             updatePayload.status = "diterima_lab";
           }
-        }
-
-        if (Object.keys(updatePayload).length > 0) {
-          await tx.registrations.update({
-            where: { id: Number(id) },
-            data: updatePayload,
-          });
         }
 
         if (Object.keys(updatePayload).length > 0) {
