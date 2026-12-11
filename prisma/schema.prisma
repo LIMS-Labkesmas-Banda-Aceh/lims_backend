@@ -14,6 +14,7 @@ model master_instalasi {
   nama_instalasi     String               @db.VarChar(255)
   kode_sampel        String               @db.VarChar(20)
   master_pemeriksaan master_pemeriksaan[]
+  master_reagen      master_reagen[]
   users              users[]
 }
 
@@ -29,12 +30,16 @@ model master_pemeriksaan {
   created_at                    DateTime                        @default(now()) @db.Timestamp(0)
   tipe                          master_pemeriksaan_tipe?        @default(tunggal)
   deskripsi_rujukan             String?                         @db.Text
+  default_reagen_id             Int?
+  takaran_per_tes               Decimal?                        @default(1.00) @db.Decimal(10, 2)
+
   master_instalasi              master_instalasi?               @relation(fields: [instalasi_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_mp_instalasi")
+  default_reagen                master_reagen?                  @relation(fields: [default_reagen_id], references: [id], onDelete: SetNull)
   master_pemeriksaan_parameters master_pemeriksaan_parameters[]
   registration_details          registration_details[]
 
-
   @@index([instalasi_id], map: "fk_mp_instalasi")
+  @@index([default_reagen_id])
 }
 
 model master_pemeriksaan_parameters {
@@ -47,12 +52,17 @@ model master_pemeriksaan_parameters {
   urutan                Int?               @default(0)
   created_at            DateTime           @default(now()) @db.Timestamp(0)
   deskripsi_rujukan     String?            @db.Text
+  default_reagen_id     Int?
+  takaran_per_tes       Decimal?           @default(1.00) @db.Decimal(10, 2)
+
   master_pemeriksaan    master_pemeriksaan @relation(fields: [master_pemeriksaan_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "master_pemeriksaan_parameters_ibfk_1")
+  default_reagen        master_reagen?     @relation(fields: [default_reagen_id], references: [id], onDelete: SetNull)
 
   @@index([master_pemeriksaan_id], map: "master_pemeriksaan_id")
+  @@index([default_reagen_id])
 }
 
-// Instalasi Patologi Klinik
+// Instalasi Patologi Klinik & Pemeriksaan Umum
 model registration_details {
   id                 Int                @id @default(autoincrement())
   registration_id    Int
@@ -86,11 +96,17 @@ model registration_tests {
   updated_at        DateTime                              @default(now()) @db.Timestamp(0)
   pemeriksaan_name  String?                               @db.VarChar(255)
   deskripsi_rujukan String?                               @db.Text
+  reagen_batch_id   Int?
+  jumlah_reagen     Decimal?                              @db.Decimal(10, 2)
+
   registrations     registrations                         @relation(fields: [registration_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "registration_tests_ibfk_1")
   users             users?                                @relation(fields: [validated_by], references: [id], onUpdate: Restrict, map: "registration_tests_ibfk_2")
+  reagen_batch      reagen_batches?                       @relation(fields: [reagen_batch_id], references: [id], onDelete: SetNull)
+  reagen_usage_logs reagen_usage_logs[]
 
   @@index([registration_id], map: "registration_id")
   @@index([validated_by], map: "validated_by")
+  @@index([reagen_batch_id])
 }
 
 model registrations {
@@ -150,7 +166,6 @@ model registrations {
   wa_lhu_sent_at        DateTime?                        @db.Timestamp(0)
   wa_sent_count         Int?                             @default(0)
   last_wa_sent_at       DateTime?                        @db.Timestamp(0)
-  
 }
 
 model system_settings {
@@ -169,11 +184,11 @@ model registration_kesling_details {
   id                Int                   @id @default(autoincrement())
   registration_id   Int                   @unique
   kategori_kesling  enum_kesling_kategori // PPC | NON_PPC | VEKTOR
-  jenis_sampel      String?               @db.VarChar(100) // Misal: Air Minum, Air Bersih, Makanan
-  kabupaten_kota    String?               @db.VarChar(100) // Asal Kabupaten/Kota Sampel
-  titik_sampling    String?               @db.VarChar(255) // Lokasi titik pengambilan
-  petugas_sampling  String?               @db.VarChar(100) // Nama pengambil sampel (khusus PPC)
-  
+  jenis_sampel      String?               @db.VarChar(100)
+  kabupaten_kota    String?               @db.VarChar(100)
+  titik_sampling    String?               @db.VarChar(255)
+  petugas_sampling  String?               @db.VarChar(100)
+
   registrations     registrations         @relation(fields: [registration_id], references: [id], onDelete: Cascade)
 }
 
@@ -183,14 +198,100 @@ enum enum_kesling_kategori {
   VEKTOR
 }
 
-// enum
+model registration_mikrobiologi_details {
+  id                Int           @id @default(autoincrement())
+  registration_id   Int           @unique
+  kabupaten_kota    String?       @db.VarChar(100)
+  jenis_sampel      String?       @db.VarChar(100)
+  merk_reagen       String?       @db.VarChar(150)
+
+  registrations     registrations @relation(fields: [registration_id], references: [id], onDelete: Cascade)
+}
+
+// --- Inventaris Reagen, Media & Bmhp ---
+enum enum_reagen_kategori {
+  REAGEN
+  MEDIA
+  BMHP
+}
+
+enum enum_reagen_transaksi {
+  MASUK
+  PAKAI_UJI
+  RUSAK_EXPIRED
+  ADJUSTMENT
+}
+
+model master_reagen {
+  id                            Int                             @id @default(autoincrement())
+  kode_reagen                   String                          @unique @db.VarChar(50)
+  nama_reagen                   String                          @db.VarChar(255)
+  merk                          String?                         @db.VarChar(150)
+  kategori                      enum_reagen_kategori            @default(REAGEN)
+  satuan                        String                          @db.VarChar(50) // Kit, Botol, Gram, Test, Box
+  instalasi_id                  Int?
+  stok_saat_ini                 Decimal                         @default(0.00) @db.Decimal(12, 2)
+  stok_minimum                  Decimal                         @default(5.00) @db.Decimal(12, 2)
+  is_active                     Boolean                         @default(true)
+  created_at                    DateTime                        @default(now()) @db.Timestamp(0)
+  updated_at                    DateTime                        @default(now()) @updatedAt @db.Timestamp(0)
+
+  master_instalasi              master_instalasi?               @relation(fields: [instalasi_id], references: [id], onDelete: SetNull)
+  batches                       reagen_batches[]
+  usage_logs                    reagen_usage_logs[]
+  master_pemeriksaan            master_pemeriksaan[]
+  master_pemeriksaan_parameters master_pemeriksaan_parameters[]
+
+  @@index([instalasi_id])
+}
+
+model reagen_batches {
+  id                 Int                   @id @default(autoincrement())
+  reagen_id          Int
+  no_lot             String                @db.VarChar(100)
+  tgl_kedaluwarsa    DateTime              @db.Date
+  tgl_masuk          DateTime?             @db.Date
+  stok_batch         Decimal               @default(0.00) @db.Decimal(12, 2)
+  keterangan         String?               @db.Text
+  created_at         DateTime              @default(now()) @db.Timestamp(0)
+
+  master_reagen      master_reagen         @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
+  usage_logs         reagen_usage_logs[]
+  registration_tests registration_tests[]
+
+  @@index([reagen_id])
+  @@index([tgl_kedaluwarsa])
+}
+
+model reagen_usage_logs {
+  id                   Int                   @id @default(autoincrement())
+  reagen_id            Int
+  batch_id             Int?
+  registration_test_id Int?
+  jenis_transaksi      enum_reagen_transaksi
+  jumlah               Decimal               @db.Decimal(12, 2)
+  petugas_id           Int?
+  catatan              String?               @db.Text
+  created_at           DateTime              @default(now()) @db.Timestamp(0)
+
+  master_reagen        master_reagen         @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
+  reagen_batch         reagen_batches?       @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  registration_test    registration_tests?   @relation(fields: [registration_test_id], references: [id], onDelete: SetNull)
+  users                users?                @relation(fields: [petugas_id], references: [id], onDelete: SetNull)
+
+  @@index([reagen_id])
+  @@index([batch_id])
+  @@index([registration_test_id])
+}
+
+// enum user & logs
 enum users_role {
   admin
   input
   sampler
   lab
-  lab_input       
-  lab_verifikator 
+  lab_input
+  lab_verifikator
   manajemen
   kasir
   validator
@@ -226,15 +327,15 @@ model users {
   username           String               @db.VarChar(50)
   fullname           String?              @db.VarChar(100)
   password           String               @db.VarChar(255)
-  role               users_role?          @default(input) 
+  role               users_role?          @default(input)
   roles              user_roles[]
   created_at         DateTime             @default(now()) @db.Timestamp(0)
   updated_at         DateTime             @default(now()) @db.Timestamp(0)
   instalasi_id       Int?
   registration_tests registration_tests[]
   master_instalasi   master_instalasi?    @relation(fields: [instalasi_id], references: [id], onUpdate: Restrict, map: "fk_user_instalasi")
+  reagen_usage_logs  reagen_usage_logs[]
 
-  
   login_logs         login_logs[]
   audit_logs         audit_logs[]
 
@@ -268,24 +369,14 @@ model login_logs {
 model audit_logs {
   id         Int      @id @default(autoincrement())
   user_id    Int?
-  action     String   @db.VarChar(100) // Contoh: "ACC_PEMERIKSAAN", "INPUT_SAMPEL"
-  module     String   @db.VarChar(50)  // Contoh: "PATOLOGI", "KESLING"
-  record_id  Int?                      // ID transaksi/sampel yang bersangkutan
-  details    String?  @db.Text         // Catatan tambahan
+  action     String   @db.VarChar(100)
+  module     String   @db.VarChar(50)
+  record_id  Int?
+  details    String?  @db.Text
   created_at DateTime @default(now()) @db.Timestamp(0)
 
   users      users?   @relation(fields: [user_id], references: [id], onDelete: SetNull)
 
   @@index([user_id])
   @@map("audit_logs")
-}
-
-model registration_mikrobiologi_details {
-  id                Int           @id @default(autoincrement())
-  registration_id   Int           @unique
-  kabupaten_kota    String?       @db.VarChar(100)
-  jenis_sampel      String?       @db.VarChar(100)
-  merk_reagen       String?       @db.VarChar(150)
-
-  registrations     registrations @relation(fields: [registration_id], references: [id], onDelete: Cascade)
 }
