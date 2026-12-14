@@ -14,6 +14,7 @@ const masterRoutes = require("./routes/masterRoutes");
 const publicRoutes = require("./routes/publicRoutes");
 const settingRoutes = require("./routes/settingRoutes");
 const logRoutes = require("./routes/logRoutes");
+const reagenRoutes = require("./routes/reagenRoutes");
 
 const {
   startAutomatedBackup,
@@ -81,6 +82,7 @@ app.use("/api", testRoutes);
 app.use("/api/public", publicRoutes);
 app.use("/api/settings", settingRoutes);
 app.use("/api/logs", logRoutes);
+app.use("/api/reagen", reagenRoutes);
 
 // Health check
 app.get("/health", (req, res) => {

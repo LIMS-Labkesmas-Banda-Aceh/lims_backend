@@ -365,90 +365,100 @@ const ReagenModel = {
     });
   },
 
-  // Pemakaian otomatis saat uji lab (mendukung pilih batch spesifik atau FEFO otomatis)
-  async consumeForTest(
-    { reagen_id, batch_id, jumlah = 1, registration_test_id, catatan },
-    petugasId = null,
-    externalTx = null,
-  ) {
-    const execute = async (tx) => {
-      const qtyNeeded = Number(jumlah || 1);
-      if (qtyNeeded <= 0) return null;
+  // Pengambilan barang dari gudang oleh pegawai / instalasi / bagian
+  async withdrawStock(reagenId, data, petugasGudangId = null) {
+    const jumlahAmbil = Number(data.jumlah || 0);
+    if (jumlahAmbil <= 0) {
+      throw new Error("Jumlah pengambilan barang harus lebih dari 0.");
+    }
+    if (!data.nama_pengambil || !data.nama_pengambil.trim()) {
+      throw new Error("Nama pegawai yang mengambil barang wajib diisi.");
+    }
+    if (!data.bagian_instalasi || !data.bagian_instalasi.trim()) {
+      throw new Error("Bagian / Instalasi asal pengambil wajib diisi.");
+    }
 
-      let selectedBatch = null;
+    const batchId = data.batch_id ? Number(data.batch_id) : null;
 
-      if (batch_id) {
-        selectedBatch = await tx.reagen_batches.findUnique({
-          where: { id: Number(batch_id) },
-          include: { master_reagen: true },
-        });
-      } else if (reagen_id) {
-        // Ambil batch aktif dengan tanggal kedaluwarsa terdekat (FEFO)
-        selectedBatch = await tx.reagen_batches.findFirst({
-          where: {
-            reagen_id: Number(reagen_id),
-            stok_batch: { gt: 0 },
-          },
-          orderBy: { tgl_kedaluwarsa: "asc" },
-          include: { master_reagen: true },
-        });
-      }
-
-      if (!selectedBatch) {
-        return null; // Belum ada batch tersedia di stok
-      }
-
-      const targetReagenId = selectedBatch.reagen_id;
-      const deductBatch = Math.min(Number(selectedBatch.stok_batch), qtyNeeded);
-
-      if (deductBatch > 0) {
-        await tx.reagen_batches.update({
-          where: { id: selectedBatch.id },
-          data: { stok_batch: { decrement: deductBatch } },
-        });
-      }
-
-      const currentMaster = await tx.master_reagen.findUnique({
-        where: { id: targetReagenId },
+    return await prisma.$transaction(async (tx) => {
+      const reagen = await tx.master_reagen.findUnique({
+        where: { id: Number(reagenId) },
       });
-      const updatedMasterStock = Math.max(
-        0,
-        Number(currentMaster?.stok_saat_ini || 0) - qtyNeeded,
-      );
+      if (!reagen) throw new Error("Data barang/reagen tidak ditemukan.");
+
+      if (Number(reagen.stok_saat_ini) < jumlahAmbil) {
+        throw new Error(
+          `Stok gudang tidak mencukupi (Tersedia: ${reagen.stok_saat_ini} ${reagen.satuan}).`,
+        );
+      }
+
+      let usedBatchId = batchId;
+
+      if (batchId) {
+        const batch = await tx.reagen_batches.findUnique({
+          where: { id: batchId },
+        });
+        if (!batch) throw new Error("Batch / No. Lot tidak ditemukan.");
+        if (Number(batch.stok_batch) < jumlahAmbil) {
+          throw new Error(
+            `Stok pada Lot ${batch.no_lot} tidak mencukupi (Sisa: ${batch.stok_batch} ${reagen.satuan}).`,
+          );
+        }
+
+        await tx.reagen_batches.update({
+          where: { id: batchId },
+          data: { stok_batch: { decrement: jumlahAmbil } },
+        });
+      } else {
+        // Jika batch tidak dipilih manual, otomatis potong berurutan dari batch expired terdekat (FEFO)
+        const activeBatches = await tx.reagen_batches.findMany({
+          where: { reagen_id: Number(reagenId), stok_batch: { gt: 0 } },
+          orderBy: { tgl_kedaluwarsa: "asc" },
+        });
+
+        let sisaPotong = jumlahAmbil;
+        for (const b of activeBatches) {
+          if (sisaPotong <= 0) break;
+          if (!usedBatchId) usedBatchId = b.id;
+
+          const potong = Math.min(Number(b.stok_batch), sisaPotong);
+          await tx.reagen_batches.update({
+            where: { id: b.id },
+            data: { stok_batch: { decrement: potong } },
+          });
+          sisaPotong -= potong;
+        }
+      }
 
       await tx.master_reagen.update({
-        where: { id: targetReagenId },
-        data: { stok_saat_ini: updatedMasterStock },
-      });
-
-      const log = await tx.reagen_usage_logs.create({
+        where: { id: Number(reagenId) },
         data: {
-          reagen_id: targetReagenId,
-          batch_id: selectedBatch.id,
-          registration_test_id: registration_test_id
-            ? Number(registration_test_id)
-            : null,
-          jenis_transaksi: "PAKAI_UJI",
-          jumlah: qtyNeeded,
-          petugas_id: petugasId ? Number(petugasId) : null,
-          catatan:
-            catatan || `Pemakaian uji lab (Lot: ${selectedBatch.no_lot})`,
+          stok_saat_ini: { decrement: jumlahAmbil },
         },
       });
 
-      return {
-        batch: selectedBatch,
-        log,
-      };
-    };
-
-    return externalTx ? execute(externalTx) : prisma.$transaction(execute);
+      return await tx.reagen_usage_logs.create({
+        data: {
+          reagen_id: Number(reagenId),
+          batch_id: usedBatchId,
+          jenis_transaksi: "AMBIL_BARANG",
+          jumlah: jumlahAmbil,
+          nama_pengambil: data.nama_pengambil.trim(),
+          bagian_instalasi: data.bagian_instalasi.trim(),
+          petugas_id: petugasGudangId ? Number(petugasGudangId) : null,
+          catatan: data.catatan?.trim() || null,
+        },
+      });
+    });
   },
 
   // Ambil riwayat transaksi reagen
-  async getLogs({ reagen_id, limit = 100 } = {}) {
+  async getLogs({ reagen_id, jenis_transaksi, limit = 100 } = {}) {
     const where = {};
     if (reagen_id) where.reagen_id = Number(reagen_id);
+    if (jenis_transaksi && jenis_transaksi !== "all") {
+      where.jenis_transaksi = jenis_transaksi;
+    }
 
     const logs = await prisma.reagen_usage_logs.findMany({
       where,
@@ -466,12 +476,6 @@ const ReagenModel = {
         reagen_batch: {
           select: { no_lot: true, tgl_kedaluwarsa: true },
         },
-        registration_test: {
-          select: {
-            parameter_name: true,
-            registrations: { select: { no_reg: true, no_sampel_lab: true } },
-          },
-        },
         users: {
           select: { fullname: true, username: true },
         },
@@ -482,6 +486,132 @@ const ReagenModel = {
       ...l,
       jumlah: Number(l.jumlah || 0),
     }));
+  },
+
+  // Rekapitulasi mutasi gudang (Masuk, Ambil Barang per Bagian/Instalasi, Rusak/Expired)
+  async getRecap({ startDate, endDate, bagian_instalasi, kategori } = {}) {
+    const dateFilter = {};
+    if (startDate) {
+      dateFilter.gte = moment(startDate).startOf("day").toDate();
+    }
+    if (endDate) {
+      dateFilter.lte = moment(endDate).endOf("day").toDate();
+    }
+
+    const logWhere = {};
+    if (Object.keys(dateFilter).length > 0) {
+      logWhere.created_at = dateFilter;
+    }
+    if (bagian_instalasi && bagian_instalasi !== "all") {
+      logWhere.bagian_instalasi = { contains: bagian_instalasi };
+    }
+    if (kategori && kategori !== "all") {
+      logWhere.master_reagen = { kategori };
+    }
+
+    // 1. Ambil seluruh log pada periode & filter tersebut
+    const logs = await prisma.reagen_usage_logs.findMany({
+      where: logWhere,
+      orderBy: { created_at: "desc" },
+      include: {
+        master_reagen: {
+          select: {
+            id: true,
+            kode_reagen: true,
+            nama_reagen: true,
+            merk: true,
+            kategori: true,
+            satuan: true,
+            stok_saat_ini: true,
+          },
+        },
+        reagen_batch: {
+          select: { no_lot: true, tgl_kedaluwarsa: true },
+        },
+        users: {
+          select: { fullname: true, username: true },
+        },
+      },
+    });
+
+    // 2. Hitung ringkasan & kelompokkan per item serta per bagian/instalasi
+    let totalMasuk = 0;
+    let totalAmbil = 0;
+    let totalRusakExpired = 0;
+    let countTransaksiAmbil = 0;
+
+    const itemMap = new Map();
+    const bagianMap = new Map();
+
+    for (const l of logs) {
+      const qty = Number(l.jumlah || 0);
+      const r = l.master_reagen;
+
+      if (l.jenis_transaksi === "MASUK") totalMasuk += qty;
+      if (l.jenis_transaksi === "AMBIL_BARANG") {
+        totalAmbil += qty;
+        countTransaksiAmbil += 1;
+      }
+      if (l.jenis_transaksi === "RUSAK_EXPIRED") totalRusakExpired += qty;
+
+      // Agregasi per item barang
+      if (r) {
+        if (!itemMap.has(r.id)) {
+          itemMap.set(r.id, {
+            reagen_id: r.id,
+            kode_reagen: r.kode_reagen,
+            nama_reagen: r.nama_reagen,
+            merk: r.merk || "-",
+            kategori: r.kategori,
+            satuan: r.satuan,
+            total_masuk: 0,
+            total_ambil: 0,
+            total_rusak_expired: 0,
+            stok_akhir: Number(r.stok_saat_ini || 0),
+          });
+        }
+        const itemEntry = itemMap.get(r.id);
+        if (l.jenis_transaksi === "MASUK") itemEntry.total_masuk += qty;
+        if (l.jenis_transaksi === "AMBIL_BARANG") itemEntry.total_ambil += qty;
+        if (l.jenis_transaksi === "RUSAK_EXPIRED")
+          itemEntry.total_rusak_expired += qty;
+      }
+
+      // Agregasi per Bagian / Instalasi (khusus AMBIL_BARANG)
+      if (l.jenis_transaksi === "AMBIL_BARANG") {
+        const bagianKey = l.bagian_instalasi || "Tidak Disebutkan";
+        if (!bagianMap.has(bagianKey)) {
+          bagianMap.set(bagianKey, {
+            bagian_instalasi: bagianKey,
+            jumlah_transaksi: 0,
+            total_item_diambil: 0,
+          });
+        }
+        const bagEntry = bagianMap.get(bagianKey);
+        bagEntry.jumlah_transaksi += 1;
+        bagEntry.total_item_diambil += qty;
+      }
+    }
+
+    return {
+      summary: {
+        total_masuk: totalMasuk,
+        total_ambil: totalAmbil,
+        total_rusak_expired: totalRusakExpired,
+        count_transaksi_ambil: countTransaksiAmbil,
+        total_logs: logs.length,
+      },
+      by_item: Array.from(itemMap.values()).sort((a, b) =>
+        a.nama_reagen.localeCompare(b.nama_reagen),
+      ),
+      by_bagian: Array.from(bagianMap.values()).sort(
+        (a, b) => b.jumlah_transaksi - a.jumlah_transaksi,
+      ),
+      logs: logs.map((l) => ({
+        ...l,
+        jumlah: Number(l.jumlah || 0),
+      })),
+    };
   },
 
   async delete(id) {

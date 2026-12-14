@@ -19,6 +19,47 @@ const ReagenController = {
     }
   },
 
+  async getRecap(req, res) {
+    try {
+      const { startDate, endDate, bagian_instalasi, kategori } = req.query;
+      const recap = await ReagenModel.getRecap({
+        startDate,
+        endDate,
+        bagian_instalasi,
+        kategori,
+      });
+      res.json({ success: true, data: recap });
+    } catch (error) {
+      console.error("Error getRecap reagen:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Gagal mengambil data rekapitulasi gudang",
+      });
+    }
+  },
+
+  async withdrawStock(req, res) {
+    try {
+      const petugasGudangId = req.user?.id || null;
+      const log = await ReagenModel.withdrawStock(
+        req.params.id,
+        req.body,
+        petugasGudangId,
+      );
+      res.status(201).json({
+        success: true,
+        message: `Pengambilan barang oleh ${log.nama_pengambil} (${log.bagian_instalasi}) berhasil dicatat`,
+        data: log,
+      });
+    } catch (error) {
+      console.error("Error withdrawStock reagen:", error);
+      res.status(400).json({
+        success: false,
+        message: error.message || "Gagal mencatat pengambilan barang",
+      });
+    }
+  },
+
   async getAlerts(req, res) {
     try {
       const days = Number(req.query.days || 60);

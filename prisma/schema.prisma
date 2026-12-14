@@ -295,7 +295,7 @@ enum users_role {
   kasir
   validator
   kepala_labkesmas
-  gudang
+  bmn
 }
 
 enum registration_tests_status {
