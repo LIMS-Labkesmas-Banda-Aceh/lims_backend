@@ -213,6 +213,15 @@ enum enum_reagen_kategori {
   REAGEN
   MEDIA
   BMHP
+  BAHAN_KIMIA
+  BARANG_UMUM
+}
+
+enum enum_sumber_perolehan {
+  PEMBELIAN
+  HIBAH
+  TITIPAN_DAERAH
+  STOK_AWAL
 }
 
 enum enum_reagen_transaksi {
@@ -225,10 +234,13 @@ enum enum_reagen_transaksi {
 model master_reagen {
   id                            Int                             @id @default(autoincrement())
   kode_reagen                   String                          @unique @db.VarChar(50)
+  no_bmn                        String?                         @db.VarChar(100)
   nama_reagen                   String                          @db.VarChar(255)
   merk                          String?                         @db.VarChar(150)
+  suhu_simpan                   String?                         @db.VarChar(100)
+  supplier                      String?                         @db.VarChar(150)
   kategori                      enum_reagen_kategori            @default(REAGEN)
-  satuan                        String                          @db.VarChar(50) // Kit, Botol, Gram, Test, Box
+  satuan                        String                          @db.VarChar(50)
   instalasi_id                  Int?
   stok_saat_ini                 Decimal                         @default(0.00) @db.Decimal(12, 2)
   stok_minimum                  Decimal                         @default(5.00) @db.Decimal(12, 2)
@@ -246,16 +258,19 @@ model master_reagen {
 }
 
 model reagen_batches {
-  id                 Int                   @id @default(autoincrement())
+  id                 Int                    @id @default(autoincrement())
   reagen_id          Int
-  no_lot             String                @db.VarChar(100)
-  tgl_kedaluwarsa    DateTime              @db.Date
-  tgl_masuk          DateTime?             @db.Date
-  stok_batch         Decimal               @default(0.00) @db.Decimal(12, 2)
-  keterangan         String?               @db.Text
-  created_at         DateTime              @default(now()) @db.Timestamp(0)
+  no_bmn             String                 @db.VarChar(100)
+  no_lot             String                 @default("NON-LOT") @db.VarChar(100)
+  sumber_perolehan   enum_sumber_perolehan? @default(PEMBELIAN)
+  supplier           String?                @db.VarChar(150)
+  tgl_kedaluwarsa    DateTime?              @db.Date
+  tgl_masuk          DateTime?              @db.Date
+  stok_batch         Decimal                @default(0.00) @db.Decimal(12, 2)
+  keterangan         String?                @db.Text
+  created_at         DateTime               @default(now()) @db.Timestamp(0)
 
-  master_reagen      master_reagen         @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
+  master_reagen      master_reagen          @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
   usage_logs         reagen_usage_logs[]
   registration_tests registration_tests[]
 
@@ -264,20 +279,23 @@ model reagen_batches {
 }
 
 model reagen_usage_logs {
-  id               Int                   @id @default(autoincrement())
+  id               Int                    @id @default(autoincrement())
   reagen_id        Int
   batch_id         Int?
+  no_bmn           String?                @db.VarChar(100)
+  sumber_perolehan enum_sumber_perolehan?
+  supplier         String?                @db.VarChar(150)
   jenis_transaksi  enum_reagen_transaksi
-  jumlah           Decimal               @db.Decimal(12, 2)
-  nama_pengambil   String?               @db.VarChar(150) // Nama pegawai yang mengambil barang
-  bagian_instalasi String?               @db.VarChar(150) // Asal instalasi / tim kerja / bagian
-  petugas_id       Int?                  // Petugas gudang/admin yang menginput transaksi
-  catatan          String?               @db.Text         // Keterangan / keperluan pengambilan
-  created_at       DateTime              @default(now()) @db.Timestamp(0)
+  jumlah           Decimal                @db.Decimal(12, 2)
+  nama_pengambil   String?                @db.VarChar(150)
+  bagian_instalasi String?                @db.VarChar(150)
+  petugas_id       Int?
+  catatan          String?                @db.Text
+  created_at       DateTime               @default(now()) @db.Timestamp(0)
 
-  master_reagen    master_reagen         @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
-  reagen_batch     reagen_batches?       @relation(fields: [batch_id], references: [id], onDelete: SetNull)
-  users            users?                @relation(fields: [petugas_id], references: [id], onDelete: SetNull)
+  master_reagen    master_reagen          @relation(fields: [reagen_id], references: [id], onDelete: Cascade)
+  reagen_batch     reagen_batches?        @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  users            users?                 @relation(fields: [petugas_id], references: [id], onDelete: SetNull)
 
   @@index([reagen_id])
   @@index([batch_id])

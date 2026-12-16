@@ -211,6 +211,88 @@ const ReagenController = {
       });
     }
   },
+
+  // GET /api/reagen/public/items (Tanpa Login - Untuk Form Scan QR)
+  async getPublicItems(req, res) {
+    try {
+      const items = await ReagenModel.getAll({
+        instalasi_id: "all",
+        kategori: "all",
+        include_inactive: false,
+      });
+
+      const availableItems = (items || []).filter(
+        (item) => Number(item.stok_saat_ini) > 0,
+      );
+
+      res.json({ success: true, data: availableItems });
+    } catch (error) {
+      console.error("Error getPublicItems reagen:", error);
+      res.status(500).json({
+        success: false,
+        message: "Gagal memuat daftar barang gudang.",
+      });
+    }
+  },
+
+  // POST /api/reagen/public/withdraw (Tanpa Login - Pengambilan via Scan QR)
+  async publicWithdrawStock(req, res) {
+    try {
+      const {
+        reagen_id,
+        batch_id,
+        jumlah,
+        nama_pengambil,
+        bagian_instalasi,
+        catatan,
+      } = req.body;
+
+      if (!reagen_id) {
+        return res.status(400).json({
+          success: false,
+          message: "Silakan pilih barang yang akan diambil.",
+        });
+      }
+
+      if (!nama_pengambil || !bagian_instalasi) {
+        return res.status(400).json({
+          success: false,
+          message: "Nama pengambil dan bagian/instalasi wajib diisi.",
+        });
+      }
+
+      if (!jumlah || Number(jumlah) <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Jumlah pengambilan harus lebih dari 0.",
+        });
+      }
+
+      const log = await ReagenModel.withdrawStock(
+        Number(reagen_id),
+        {
+          batch_id: batch_id || null,
+          jumlah: Number(jumlah),
+          nama_pengambil: nama_pengambil.trim(),
+          bagian_instalasi: bagian_instalasi.trim(),
+          catatan: catatan ? `[QR Gudang] ${catatan.trim()}` : "[QR Gudang]",
+        },
+        null,
+      );
+
+      res.status(201).json({
+        success: true,
+        message: `Pengambilan barang oleh ${log.nama_pengambil} (${log.bagian_instalasi}) berhasil dicatat`,
+        data: log,
+      });
+    } catch (error) {
+      console.error("Error publicWithdrawStock reagen:", error);
+      res.status(400).json({
+        success: false,
+        message: error.message || "Gagal mencatat pengambilan barang.",
+      });
+    }
+  },
 };
 
 module.exports = ReagenController;
